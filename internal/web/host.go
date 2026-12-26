@@ -32,6 +32,8 @@ type Host interface {
 	TunnelState() string
 	// LocalService est l'adresse locale à renseigner dans un tunnel existant.
 	LocalService() string
+	// PublicIP est l'adresse IPv4 avec laquelle le serveur sort sur Internet ("" : introuvable).
+	PublicIP(ctx context.Context) string
 	// Version du logiciel.
 	Version() string
 	// UpdateNow cherche une nouvelle version et lance son installation. Elle rend le message à afficher.

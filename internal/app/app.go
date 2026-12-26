@@ -31,7 +31,7 @@ import (
 
 // Version du logiciel. L'augmenter sur la branche main publie une nouvelle version, que les
 // relais installés prennent tout seuls (voir .github/workflows/ci.yml).
-const Version = "1.5.0"
+const Version = "1.5.1"
 
 const keyTunnel = "tunnel" // tunnel définitif géré par le relais, chiffré
 
@@ -44,6 +44,7 @@ type Options struct {
 	Cloudflared  string
 	Out          io.Writer // journaux
 	Cloudflare   string    // adresses extérieures
+	Trace        string    // page qui rend l'adresse IP de sortie (” : inconnue)
 	AccessKeys   string    // clés de Cloudflare Access (” : celles de l'équipe)
 	DoH          []string
 	EdgePort     string
@@ -71,7 +72,7 @@ func Defaults() Options {
 	return Options{
 		Dir: "/data", Listen: ":8787", SetupListen: "127.0.0.1:8788", Service: "http://127.0.0.1:8787",
 		Cloudflared: "cloudflared", Out: os.Stdout,
-		Cloudflare: cloudflare.Base, DoH: []string{"https://cloudflare-dns.com/dns-query", "https://dns.google/resolve"}, EdgePort: "443",
+		Cloudflare: cloudflare.Base, Trace: "https://www.cloudflare.com/cdn-cgi/trace", DoH: []string{"https://cloudflare-dns.com/dns-query", "https://dns.google/resolve"}, EdgePort: "443",
 		AliExpress: aliexpress.Gateway, CJ: cj.Base, Timing: relay.DefaultTiming(),
 		TempLife: time.Hour, URLWait: 40 * time.Second, CloseDelay: 8 * time.Second,
 		VerifyFor: 50 * time.Second, VerifyEvery: 3 * time.Second, DrainFor: 70 * time.Second,
@@ -97,6 +98,7 @@ type App struct {
 	cf    *cloudflare.Client
 	gate  *cloudflare.Gate
 	main  net.Listener
+	ip    publicIP
 
 	mu        sync.Mutex
 	active    *managed // tunnel de l'adresse enregistrée

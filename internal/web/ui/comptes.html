@@ -35,7 +35,8 @@
 <label>Nom<input name="name" maxlength="60" required></label>
 <label>Clé API <small>Dans CJ : Autorisation, puis API. Gardée chiffrée, jamais réaffichée.</small><input type="password" name="api_key" autocomplete="off" required></label>
 <label>Vitesse <small>Requêtes par seconde, selon le niveau du compte. Le bouton « Tester » la lit chez CJ.</small><select name="level"><option>1</option><option>2</option><option>4</option><option>6</option></select></label>
-<label class="check"><input type="checkbox" name="whitelist"><span>Liste blanche activée<small>À cocher seulement si l'adresse IP de ce serveur est déclarée dans CJ.</small></span></label>
+<label class="check"><input type="checkbox" name="whitelist"><span>Liste blanche activée<small>À cocher seulement après avoir déclaré dans CJ l'adresse IP ci-dessous.</small></span></label>
+{{template "ip" .IP}}
 <button>Ajouter le compte</button></form></details>
 {{end}}{{end}}
 {{define "account"}}{{$t := .Tag}}<div class="card"><div class="row between"><h3><a href="/admin/comptes/{{.ID}}">{{.Name}}</a></h3><span class="tag {{$t.Class}}">{{$t.Text}}</span></div>

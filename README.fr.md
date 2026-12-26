@@ -91,7 +91,8 @@ annoncée par CJ.
 
 CJ accepte **au plus 3 comptes différents par adresse IP sur 24 heures**. Le relais prévient au
 troisième et bloque le quatrième avant tout appel. La seule solution est la liste blanche d'IP de CJ
-(niveau 2 ou plus) : activez-la chez CJ, puis cochez la case dans le relais.
+(niveau 2 ou plus) : le relais affiche l'adresse IP à y mettre, sous la case « Liste blanche activée ».
+Déclarez-la chez CJ, puis cochez la case.
 
 Une clé remplacée compte encore 24 heures dans cette limite. Une nouvelle clé doit appartenir au même
 compte CJ : pour un autre compte CJ, ajoutez un nouveau compte dans le relais.

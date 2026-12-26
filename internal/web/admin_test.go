@@ -39,8 +39,9 @@ func (adminHost) UpdateNow(context.Context) (string, error) {
 	return "Aucune version plus récente à installer.", nil
 }
 
-func (adminHost) AddressCancelled()    {}
-func (adminHost) LocalService() string { return "http://127.0.0.1:8787" }
+func (adminHost) AddressCancelled()               {}
+func (adminHost) PublicIP(context.Context) string { return "203.0.113.7" }
+func (adminHost) LocalService() string            { return "http://127.0.0.1:8787" }
 func (adminHost) Verify(_ context.Context, _ string, a cloudflare.Access) error {
 	if a.AUD == lateAUD {
 		return errors.New("Cloudflare Access ne protège pas encore /admin")
@@ -397,6 +398,14 @@ func TestAdminPages(t *testing.T) {
 	step("Application enregistrée", "/admin/applications/1", "name", "Appli 2", "app_secret", "", "rate_ms", "500")
 	step("reste à le connecter", "/admin/comptes/aliexpress", "name", "Acheteur", "app", "1")
 	step("Compte ajouté", "/admin/comptes/cj", "name", "CJ un", "api_key", cjKey, "level", "2")
+	for _, page := range []string{"/admin/comptes", "/admin/comptes/2"} { // L'adresse à déclarer chez CJ, à côté de la case.
+		if _, body := b.get(page); !strings.Contains(body, `<code id="ip-serveur">203.0.113.7</code>`) {
+			t.Error(page + " : adresse IP du serveur absente")
+		}
+	}
+	if _, body := b.get("/admin/comptes/1"); strings.Contains(body, "ip-serveur") {
+		t.Error("adresse IP montrée sur un compte AliExpress")
+	}
 	step("déjà enregistrée", "/admin/comptes/cj", "name", "CJ bis", "api_key", cjKey, "level", "2")
 	step("Compte enregistré", "/admin/comptes/2", "name", "CJ principal", "level", "4", "whitelist", "on", "balance_min", "12,50")
 	a, err := b.s.Relay.Account(2)

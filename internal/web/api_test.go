@@ -42,6 +42,7 @@ func (apiHost) AddressCancelled()                                       {}
 func (apiHost) Finished()                                               {}
 func (apiHost) NewCode() error                                          { return nil }
 func (apiHost) TunnelState() string                                     { return "externe" }
+func (apiHost) PublicIP(context.Context) string                         { return "" }
 func (apiHost) LocalService() string                                    { return "http://127.0.0.1:8787" }
 func (apiHost) Version() string                                         { return "test" }
 

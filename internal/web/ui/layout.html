@@ -30,3 +30,7 @@
 </main>
 </body>
 </html>{{end}}
+{{define "ip"}}{{if .}}<p>Adresse IP de ce serveur, à mettre dans la liste blanche de CJ :</p>
+<div class="copy"><code id="ip-serveur">{{.}}</code><button type="button" class="quiet" data-copy="#ip-serveur">Copier</button></div>
+<p class="soft">Si vous changez de serveur ou d'accès Internet, déclarez la nouvelle.</p>
+{{else}}<p class="soft">Adresse IP de ce serveur : introuvable pour l'instant. Rechargez la page dans quelques secondes.</p>{{end}}{{end}}
