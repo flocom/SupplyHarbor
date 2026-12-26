@@ -1,0 +1,14 @@
+{{define "content"}}{{$csrf := .CSRF}}{{with .Data}}{{$d := .}}
+<p>CJ envoie ici ses messages (commandes et livraisons). Le relais les transmet à la bonne boutique. Leur contenu est effacé après la transmission, ou au bout de 7 jours.</p>
+{{if .Unassigned}}<h2>À attribuer</h2><p>Le relais ne devine jamais la boutique. Votre choix vaut aussi pour les prochains messages de la même commande.</p>
+{{range .Unassigned}}<div class="card"><dl><dt>Compte</dt><dd>{{$d.Account .AccountID}}</dd><dt>Type</dt><dd>{{.Type}}</dd><dt>Numéro CJ</dt><dd>{{or .Number "—"}}</dd><dt>Référence</dt><dd>{{or .Reference "—"}}</dd><dt>Reçu le</dt><dd>{{date .CreatedAt}}</dd></dl>
+<div class="row">{{if $d.Shops}}<form class="row" method="post" action="/admin/webhooks/{{.ID}}/attribuer"><input type="hidden" name="csrf" value="{{$csrf}}"><select name="shop" aria-label="Boutique" required><option value="">Choisir la boutique</option>{{range $d.Shops}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select><button>Attribuer</button></form>{{end}}
+<form method="post" action="/admin/webhooks/{{.ID}}/effacer" data-confirm="Effacer ce message ?"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="danger">Effacer</button></form></div></div>{{end}}{{end}}
+{{if .Failed}}<h2>En échec</h2>
+{{range .Failed}}<div class="card"><dl><dt>Boutique</dt><dd>{{$d.Shop .ShopID}}</dd><dt>Commande</dt><dd>{{or .Reference .Number "—"}}</dd><dt>Type</dt><dd>{{.Type}}</dd><dt>Raison</dt><dd>{{.LastError}}</dd><dt>Essais</dt><dd>{{.Attempts}}</dd><dt>Reçu le</dt><dd>{{date .CreatedAt}}</dd></dl>
+<div class="row"><form method="post" action="/admin/webhooks/{{.ID}}/relancer"><input type="hidden" name="csrf" value="{{$csrf}}"><button>Relancer</button></form>
+<form method="post" action="/admin/webhooks/{{.ID}}/effacer" data-confirm="Effacer ce message ? La boutique ne le recevra pas."><input type="hidden" name="csrf" value="{{$csrf}}"><button class="danger">Effacer</button></form></div></div>{{end}}{{end}}
+<h2>Derniers messages</h2>
+{{if .Recent}}<div class="card"><table class="cards"><thead><tr><th>Reçu le</th><th>Type</th><th>Boutique</th><th>Commande</th><th>État</th></tr></thead><tbody>
+{{range .Recent}}{{$t := $d.Hook .State}}<tr><td data-l="Reçu le">{{date .CreatedAt}}</td><td data-l="Type">{{.Type}}</td><td data-l="Boutique">{{if .ShopID}}{{$d.Shop .ShopID}}{{else}}—{{end}}</td><td data-l="Commande">{{or .Reference .Number "—"}}</td><td data-l="État"><span class="tag {{$t.Class}}">{{$t.Text}}</span>{{if and (eq .State "pending") .Attempts}} <small>nouvel essai le {{date .NextAt}}</small>{{end}}</td></tr>{{end}}
+</tbody></table></div>{{else}}<p class="card">Aucun message reçu.</p>{{end}}{{end}}{{end}}

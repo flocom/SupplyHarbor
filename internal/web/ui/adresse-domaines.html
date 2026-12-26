@@ -1,0 +1,11 @@
+{{define "content"}}{{with .Data}}
+{{if not .Settings}}<ol class="steps"><li class="done">Code</li><li class="done">Compte</li><li class="now">Adresse</li><li>Vérification</li></ol>{{end}}
+<form class="card" method="post" action="{{.Base}}/creer">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<label>Sous-domaine<input name="sous_domaine" value="{{.Sub}}" required maxlength="100" autocapitalize="none" spellcheck="false"></label>
+<label>Domaine<select name="domaine" required>{{$z := .Zone}}{{range .Zones}}<option value="{{.ID}}"{{if eq .ID $z}} selected{{end}}>{{.Name}}{{if .AccountName}} ({{.AccountName}}){{end}}</option>{{end}}</select></label>
+<p class="soft">Un enregistrement DNS qui existe déjà n'est jamais modifié : le relais vous demandera un autre nom.</p>
+<button>Créer l'adresse</button>
+</form>
+<form method="post" action="{{.Base}}/annuler"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="quiet">Revenir au choix</button></form>
+{{end}}{{end}}

@@ -1,0 +1,7 @@
+{{define "content"}}{{with .Data}}
+<p class="note ok">Le relais répond maintenant à <strong>{{.Current}}</strong>.</p>
+{{if .Settings}}<p>Il vous reste à faire :</p><ol><li>vous reconnecter à la nouvelle adresse ;</li><li>remplacer l'adresse de retour de chaque application AliExpress par celle affichée dans « Comptes » ;</li><li>donner un nouveau code de liaison à chaque boutique.</li></ol>
+{{else}}<p>L'accès temporaire se ferme dans quelques secondes. Connectez-vous à la nouvelle adresse avec votre mot de passe : vous y ajouterez vos comptes AliExpress et CJ, puis vos boutiques.</p>
+<p class="soft">Si vous avez créé un jeton d'API Cloudflare, vous pouvez le supprimer : le relais ne l'a pas gardé.</p>{{end}}
+<p><a class="button" href="{{.Current}}/admin/connexion">Ouvrir {{.Current}}</a></p>
+{{end}}{{end}}

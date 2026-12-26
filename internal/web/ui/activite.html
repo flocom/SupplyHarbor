@@ -1,0 +1,10 @@
+{{define "content"}}{{with .Data}}{{$d := .}}
+{{if .Pauses}}<h2>Pauses en cours</h2>{{range .Pauses}}<p class="note warn">{{.Name}} : lectures en pause jusqu'au {{date .Until}}. Les achats et le suivi continuent.</p>{{end}}{{end}}
+<h2>Appels des 14 derniers jours</h2>
+{{if .Calls}}<div class="card"><table class="cards"><thead><tr><th>Jour</th><th>Compte</th><th>Boutique</th><th class="num">Appels</th><th class="num">Erreurs</th><th class="num">Bloqués</th></tr></thead><tbody>
+{{range .Calls}}<tr><td data-l="Jour">{{.Day}}</td><td data-l="Compte">{{$d.Account .Account}}</td><td data-l="Boutique">{{$d.Shop .Shop}}</td><td class="num" data-l="Appels">{{.N}}</td><td class="num" data-l="Erreurs">{{.Errors}}</td><td class="num" data-l="Bloqués">{{.Limited}}</td></tr>{{end}}
+</tbody></table></div>{{else}}<p class="card">Aucun appel.</p>{{end}}
+<h2>Dernières erreurs</h2>
+{{if .Errors}}<div class="card"><table class="cards"><thead><tr><th>Date</th><th>Compte</th><th>Boutique</th><th>Opération</th><th>Code</th></tr></thead><tbody>
+{{range .Errors}}<tr><td data-l="Date">{{date .At}}</td><td data-l="Compte">{{$d.Account .Account}}</td><td data-l="Boutique">{{$d.Shop .Shop}}</td><td data-l="Opération">{{.Op}}</td><td data-l="Code">{{.Code}}</td></tr>{{end}}
+</tbody></table></div>{{else}}<p class="card">Aucune erreur récente.</p>{{end}}{{end}}{{end}}

@@ -1,0 +1,34 @@
+package web
+
+import (
+	"context"
+
+	"github.com/flocom/supplyharbor/internal/cloudflare"
+)
+
+// Host est ce que les pages demandent au processus (paquet app).
+type Host interface {
+	// Zones liste les domaines visibles avec un jeton d'API Cloudflare.
+	Zones(ctx context.Context, token string) ([]cloudflare.Zone, error)
+	// CreateTunnel crée ou réutilise le tunnel définitif, garde son jeton (chiffré) et le démarre.
+	// Elle rend l'adresse « https://nom ». Le jeton d'API n'est jamais gardé. Le tunnel en service
+	// continue jusqu'à AddressConfirmed.
+	CreateTunnel(ctx context.Context, token string, z cloudflare.Zone, host string) (address string, err error)
+	// Verify vérifie depuis Internet que l'adresse mène à ce relais.
+	Verify(ctx context.Context, address string) error
+	// AddressConfirmed est appelée une fois l'adresse vérifiée et enregistrée : le nouveau tunnel
+	// remplace l'ancien. external : l'adresse passe par un tunnel que le relais ne gère pas.
+	AddressConfirmed(address string, external bool)
+	// AddressCancelled abandonne un tunnel créé mais pas confirmé.
+	AddressCancelled()
+	// Finished ferme l'accès temporaire, une fois la réponse en cours envoyée.
+	Finished()
+	// NewCode affiche un nouveau code d'installation dans les journaux (après 5 essais ratés).
+	NewCode() error
+	// TunnelState décrit le tunnel définitif : "connecté", "déconnecté" ou "externe".
+	TunnelState() string
+	// LocalService est l'adresse locale à renseigner dans un tunnel existant.
+	LocalService() string
+	// Version du logiciel.
+	Version() string
+}

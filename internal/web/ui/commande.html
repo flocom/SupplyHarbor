@@ -1,0 +1,24 @@
+{{define "content"}}{{$csrf := .CSRF}}{{with .Data}}{{$o := .O}}{{$t := .State $o.State}}
+<div class="card"><p><span class="tag {{$t.Class}}">{{$t.Text}}</span>{{if $o.Sandbox}} <span class="tag">Essai CJ</span>{{end}}{{if $o.Imported}} <span class="tag">Importée</span>{{end}}{{if $o.Final}} <span class="tag">Terminée</span>{{end}}</p>
+{{if $o.Note}}<p>{{$o.Note}}</p>{{end}}
+<dl><dt>Boutique</dt><dd>{{.Shop $o.ShopID}}</dd>
+<dt>Compte</dt><dd>{{.Account $o.AccountID}} ({{supplier $o.Supplier}})</dd>
+<dt>Référence envoyée</dt><dd>{{$o.SentReference}}</dd>
+<dt>Numéro fournisseur</dt><dd>{{range $i, $n := $o.Numbers}}{{if $i}}, {{end}}{{$n}}{{else}}—{{end}}</dd>
+<dt>Montant attendu</dt><dd>{{if $o.Amount}}{{money $o.Amount}} {{$o.Currency}}{{else}}—{{end}}</dd>
+{{if $o.PayType}}<dt>Paiement CJ</dt><dd>{{if eq $o.PayType 2}}débit du solde{{else}}à payer dans CJ{{end}}</dd>{{end}}
+<dt>État du fournisseur</dt><dd>{{or $o.SupplierStatus "—"}}</dd>
+<dt>Suivi</dt><dd>{{or $o.Tracking "—"}}</dd>
+<dt>Dernier code</dt><dd>{{or $o.Code "—"}}</dd>
+<dt>Envois</dt><dd>{{$o.Attempts}}</dd>
+<dt>Créée le</dt><dd>{{date $o.CreatedAt}}</dd><dt>Mise à jour</dt><dd>{{date $o.UpdatedAt}}</dd></dl></div>
+{{if eq $o.State "incertaine"}}<div class="card"><h2>Vérifiez chez le fournisseur</h2>
+<p>Le relais ne sait pas si cette commande existe, et ne la renvoie jamais tout seul. {{if eq $o.Supplier "cj"}}Dans CJ, cherchez la référence <strong>{{$o.SentReference}}</strong>.{{else}}Dans AliExpress, ouvrez « Mes commandes » et cherchez une commande passée vers le {{date $o.UpdatedAt}}.{{end}}</p>
+<form method="post" action="/admin/commandes/{{$o.ID}}/creee"><input type="hidden" name="csrf" value="{{$csrf}}">
+<label>Elle existe : son numéro <small>Plusieurs numéros : séparez-les par un espace.</small><input name="numbers" spellcheck="false" autocomplete="off" required></label>
+<button>Créée, avec ce numéro</button></form>
+<hr>
+<form method="post" action="/admin/commandes/{{$o.ID}}/non-creee" data-confirm="Avez-vous bien vérifié ? Si la commande existe, la boutique risque de l'acheter une deuxième fois."><input type="hidden" name="csrf" value="{{$csrf}}">
+<p class="note warn">Elle n'existe pas : la boutique pourra la repasser. Si vous vous trompez, elle sera achetée deux fois.</p>
+<button class="danger">Non créée</button></form></div>{{end}}
+<p><a href="/admin/commandes">Toutes les commandes</a></p>{{end}}{{end}}

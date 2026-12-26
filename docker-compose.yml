@@ -1,0 +1,39 @@
+# Rien à modifier ici : docker compose up -d --build, puis docker compose logs
+name: supplyharbor
+
+services:
+  supplyharbor:
+    build: .
+    image: supplyharbor:local
+    platform: linux/arm64
+    restart: unless-stopped
+    user: "65532:65532"
+    ports:
+      - "127.0.0.1:8787:8787" # jamais ouvert sur Internet : le tunnel s'en charge
+    volumes:
+      - donnees:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    memswap_limit: 256m
+    pids_limit: 256
+    healthcheck:
+      test: ["CMD", "supplyharbor", "sante"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+      start_interval: 2s
+    stop_grace_period: 90s # le temps de terminer un achat en cours
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  donnees:

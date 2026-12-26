@@ -1,0 +1,444 @@
+package web
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/flocom/supplyharbor/internal/aliexpress"
+	"github.com/flocom/supplyharbor/internal/cj"
+	"github.com/flocom/supplyharbor/internal/relay"
+	"github.com/flocom/supplyharbor/internal/store"
+	"github.com/flocom/supplyharbor/internal/vault"
+)
+
+// adminHost ne répond qu'à ce que ces pages demandent ; le reste ferait échouer le test.
+type adminHost struct{ Host }
+
+func (adminHost) TunnelState() string { return "connecté" }
+func (adminHost) Version() string     { return "essai" }
+
+const adminPassword = "un mot de passe assez long"
+
+type adminBench struct {
+	t      *testing.T
+	s      *Server
+	logs   *bytes.Buffer
+	url    string
+	client *http.Client
+	csrf   string
+}
+
+// newAdmin prépare un relais installé. Aucun fournisseur réel : les adresses ne répondent pas.
+func newAdmin(t *testing.T) *adminBench {
+	t.Helper()
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, store.File))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	v, err := vault.Create(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logs := &bytes.Buffer{}
+	log := slog.New(slog.NewTextHandler(logs, nil))
+	timing := relay.DefaultTiming()
+	timing.RetryDelays, timing.LimitDelays = nil, nil
+	svc, err := relay.New(relay.Options{
+		DB: db, Vault: v, Log: log, AE: aliexpress.New("http://127.0.0.1:1", time.Now), CJ: cj.New("http://127.0.0.1:1"),
+		Timing: timing, TelegramBase: "http://127.0.0.1:1", Address: func() string { return store.Setting(db, KeyAddress) }, BackupDir: filepath.Join(dir, "sauvegardes"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(&Server{Relay: svc, DB: db, Vault: v, Log: log, Host: adminHost{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetPassword(adminPassword); err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+	for k, val := range map[string]string{KeyAddress: ts.URL, KeyInstalled: "1"} {
+		if err := store.SetSetting(db, k, val); err != nil {
+			t.Fatal(err)
+		}
+	}
+	jar, _ := cookiejar.New(nil)
+	return &adminBench{t: t, s: s, logs: logs, url: ts.URL, client: &http.Client{Jar: jar}}
+}
+
+func (b *adminBench) read(res *http.Response, err error) (int, string) {
+	b.t.Helper()
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return res.StatusCode, string(body)
+}
+
+func (b *adminBench) get(path string) (int, string) {
+	b.t.Helper()
+	return b.read(b.client.Get(b.url + path))
+}
+
+// post envoie un formulaire (« champ », « valeur », …) avec le jeton anti-CSRF.
+func (b *adminBench) post(path string, kv ...string) (int, string) {
+	b.t.Helper()
+	f := url.Values{"csrf": {b.csrf}}
+	for i := 0; i+1 < len(kv); i += 2 {
+		f.Set(kv[i], kv[i+1])
+	}
+	return b.read(b.client.PostForm(b.url+path, f))
+}
+
+var csrfField = regexp.MustCompile(`name="csrf" value="([^"]+)"`)
+
+func (b *adminBench) signIn(password string) (int, string) {
+	b.t.Helper()
+	code, body := b.post("/admin/connexion", "password", password)
+	if m := csrfField.FindStringSubmatch(body); m != nil {
+		b.csrf = m[1]
+	}
+	return code, body
+}
+
+func (b *adminBench) want(code int, body string, status int, texts ...string) {
+	b.t.Helper()
+	if code != status {
+		b.t.Fatalf("statut %d au lieu de %d : %s", code, status, body)
+	}
+	for _, x := range texts {
+		if !strings.Contains(body, x) {
+			b.t.Fatalf("« %s » absent de : %s", x, body[max(0, strings.Index(body, "<h1>")):])
+		}
+	}
+}
+
+func TestAdminLogin(t *testing.T) {
+	b := newAdmin(t)
+	code, body := b.get("/admin/comptes")
+	b.want(code, body, 200, "Mot de passe oublié")
+	code, body = b.signIn("mauvais mot de passe")
+	b.want(code, body, 401, "incorrect")
+	code, body = b.signIn(adminPassword)
+	b.want(code, body, 200, "État du relais", "Déconnexion")
+
+	// Sans jeton, avec un faux jeton ou depuis un autre site : refusé.
+	for _, token := range []string{"", "faux"} {
+		code, _ = b.read(b.client.PostForm(b.url+"/admin/arret", url.Values{"csrf": {token}, "on": {"1"}}))
+		if code != 403 || b.s.Relay.Stopped() {
+			t.Fatalf("CSRF accepté (%d)", code)
+		}
+	}
+	req, _ := http.NewRequest("POST", b.url+"/admin/arret", strings.NewReader(url.Values{"csrf": {b.csrf}, "on": {"1"}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	if code, _ = b.read(b.client.Do(req)); code != 403 || b.s.Relay.Stopped() {
+		t.Fatalf("autre site accepté (%d)", code)
+	}
+	code, body = b.post("/admin/arret", "on", "1")
+	b.want(code, body, 200, "Arrêt d'urgence en cours")
+	if !b.s.Relay.Stopped() {
+		t.Fatal("arrêt non posé")
+	}
+
+	code, body = b.post("/admin/deconnexion")
+	b.want(code, body, 200, "Se connecter")
+	code, body = b.get("/admin")
+	b.want(code, body, 200, "Se connecter")
+}
+
+func TestAdminLoginLimited(t *testing.T) {
+	b := newAdmin(t)
+	for range loginTries {
+		if code, _ := b.signIn("faux"); code != 401 {
+			t.Fatalf("statut %d", code)
+		}
+	}
+	code, body := b.signIn(adminPassword) // Même le bon mot de passe attend.
+	b.want(code, body, 429, "Attendez 15 minutes")
+	b.s.Now = func() time.Time { return time.Now().Add(16 * time.Minute) }
+	code, body = b.signIn(adminPassword)
+	b.want(code, body, 200, "État du relais")
+}
+
+func TestAdminForgottenPassword(t *testing.T) {
+	b := newAdmin(t)
+	code, body := b.get("/admin/oubli")
+	b.want(code, body, 200, "docker compose exec supplyharbor supplyharbor nouveau-code")
+	send := func(c, pw, pw2 string) (int, string) {
+		return b.post("/admin/oubli", "code", c, "new_password", pw, "new_password2", pw2)
+	}
+	const next = "un autre mot de passe"
+	code, body = send("ABCD-EFGH-JKLM", next, next)
+	b.want(code, body, 401, "Aucun code valable")
+
+	one, err := NewCode(b.s.DB, b.s.Vault, CodePassword, time.Now(), 15*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Un mot de passe refusé ne consomme pas le code.
+	code, body = send(one, "court", "court")
+	b.want(code, body, 400, "12 caractères")
+	code, body = send(one, next, next+"x")
+	b.want(code, body, 400, "différents")
+	code, body = send("AAAA-AAAA-AAAA", next, next)
+	b.want(code, body, 401, "Code incorrect")
+	code, body = send(strings.ToLower(one), next, next)
+	b.want(code, body, 200, "État du relais")
+	code, body = send(one, next, next)
+	b.want(code, body, 401, "Aucun code valable")
+	if b.s.CheckPassword(adminPassword) || !b.s.CheckPassword(next) {
+		t.Fatal("mot de passe non remplacé")
+	}
+
+	// Un code d'installation ne change pas le mot de passe.
+	install, err := NewCode(b.s.DB, b.s.Vault, CodeInstall, time.Now(), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, body = send(install, next, next)
+	b.want(code, body, 401, "Aucun code valable")
+}
+
+// TestAdminPages parcourt l'administration avec des données et cherche les secrets dans le HTML.
+func TestAdminPages(t *testing.T) {
+	b := newAdmin(t)
+	b.signIn(adminPassword)
+	const appSecret, cjKey, bot = "SECRETAPPLICATION123", "CJ123@api@SECRETCLEAPI", "123456789:SECRETROBOTsecretrobotSECRET"
+	const accessToken, refreshToken = "SECRETACCES", "SECRETRENOUVELLEMENT"
+
+	step := func(want, path string, kv ...string) string {
+		t.Helper()
+		code, body := b.post(path, kv...)
+		b.want(code, body, 200, want)
+		return body
+	}
+	step("Application ajoutée", "/admin/applications", "name", "Appli", "app_key", "501234", "app_secret", appSecret)
+	step("App Key invalide", "/admin/applications", "name", "Appli", "app_key", "abc", "app_secret", appSecret)
+	step("Application enregistrée", "/admin/applications/1", "name", "Appli 2", "app_secret", "", "rate_ms", "500")
+	step("reste à le connecter", "/admin/comptes/aliexpress", "name", "Acheteur", "app", "1")
+	step("Compte ajouté", "/admin/comptes/cj", "name", "CJ un", "api_key", cjKey, "level", "2")
+	step("déjà enregistrée", "/admin/comptes/cj", "name", "CJ bis", "api_key", cjKey, "level", "2")
+	step("Compte enregistré", "/admin/comptes/2", "name", "CJ principal", "level", "4", "whitelist", "on", "balance_min", "12,50")
+	a, err := b.s.Relay.Account(2)
+	if err != nil || a.Level != 4 || !a.Whitelist || a.BalanceMin != 1250 || a.Name != "CJ principal" {
+		t.Fatalf("compte : %+v %v", a, err)
+	}
+	body := step("Ouvrir AliExpress", "/admin/comptes/1/connecter")
+	if !strings.Contains(body, `href="http://127.0.0.1:1/oauth/authorize?`) || !strings.Contains(body, url.QueryEscape(b.url+"/oauth/callback")) || !strings.Contains(body, `rel="noreferrer"`) {
+		t.Fatal("lien d'autorisation absent :", body)
+	}
+	step("Arrêter les achats", "/admin/comptes/2/arret", "on", "0")
+	step("Achats de ce compte arrêtés", "/admin/comptes/2/arret", "on", "1")
+	step("Compte désactivé", "/admin/comptes/2/desactiver", "on", "1")
+	step("Compte réactivé", "/admin/comptes/2/desactiver")
+	step("Achats de ce compte repris", "/admin/comptes/2/arret")
+	step("Compte remis en service", "/admin/comptes/2/reactive")
+	step("Pause levée", "/admin/comptes/1/pause")
+	step("Plafonds enregistrés", "/admin/comptes/2/plafonds", "count", "3", "cap_EUR", "", "cap_USD", "99,90", "new_currency", "gbp", "new_amount", "10")
+	caps, err := b.s.Relay.Caps(relay.CapAccount, 2)
+	if err != nil || len(caps) != 3 || caps[""] != 3 || caps["USD"] != 9990 || caps["GBP"] != 1000 {
+		t.Fatalf("plafonds : %v %v", caps, err)
+	}
+	step("invalide", "/admin/comptes/2/plafonds", "count", "3", "cap_USD", "beaucoup")
+
+	step("Boutique ajoutée", "/admin/boutiques", "name", "Lampes <b>", "code", "la", "address", "https://lampes.example", "ae", "1", "cj", "2")
+	step("déjà pris", "/admin/boutiques", "name", "Autre", "code", "LA")
+	step("encore relié", "/admin/comptes/2/supprimer")
+	h, err := b.s.Relay.Shop(1)
+	if err != nil || h.Purchases || h.RealMode || h.AllowBalance {
+		t.Fatalf("une boutique neuve doit être sans achat : %+v %v", h, err)
+	}
+	step("Achats enregistrés", "/admin/boutiques/1/modes", "purchases", "on")
+	if h, _ = b.s.Relay.Shop(1); !h.Purchases || h.RealMode || h.AllowBalance {
+		t.Fatalf("modes : %+v", h)
+	}
+	step("Boutique enregistrée", "/admin/boutiques/1", "name", "Lampes <b>", "address", "https://lampes.example", "ae", "1", "cj", "2")
+	step("Plafonds enregistrés", "/admin/boutiques/1/plafonds", "count", "5", "cap_EUR", "100")
+	body = step("2 commande(s) importée(s)", "/admin/boutiques/1/import", "account", "2", "lines", "1042;2412250012345678900\r\n\r\n1043\t2412250012345678901\nsans numéro\n1044;2412250012345678900")
+	b.want(200, body, 200, "sans numéro", "déjà attribué")
+
+	link := regexp.MustCompile(`SH1\.[A-Za-z0-9_-]+`)
+	first := link.FindString(step("affiché qu", "/admin/boutiques/1/liaison"))
+	second := link.FindString(step("affiché qu", "/admin/boutiques/1/liaison"))
+	if first == "" || second == "" || first == second {
+		t.Fatal("code de liaison absent ou non renouvelé")
+	}
+
+	now := time.Now().Unix()
+	db, v := b.s.DB, b.s.Vault
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("UPDATE accounts SET access_token=?, refresh_token=?, access_expires=?, refresh_expires=?, refreshable=1, ext_id='user_id:1', ext_label='Acheteur-FR' WHERE id=1",
+		v.Seal("access:1", accessToken), v.Seal("refresh:1", refreshToken), now+3600, now+2*24*3600)
+	exec("UPDATE accounts SET points_remaining=10, points_total=50000, points_at=?, balance=1234, balance_at=?, webhook_token='SECRETJETONWEBHOOK', webhook_url='https://x.example/webhooks/cj/SECRETJETONWEBHOOK', webhook_at=?, open_id=? WHERE id=2", now, now, now, v.Seal("open:2", "SECRETOPENID"))
+	exec("INSERT INTO pauses(scope, until_at, n) VALUES('ae:1', ?, 1)", now+900)
+	exec("INSERT INTO calls(day, account_id, shop_id, op, n, errors, limited) VALUES(?, 1, 1, 'x', 7, 2, 1), (?, 1, 0, 'x', 1, 0, 0)", b.s.Relay.Day(), b.s.Relay.Day())
+	exec("INSERT INTO errors(at, account_id, shop_id, op, code) VALUES(?, 1, 1, 'aliexpress.ds.product.get', 'limite:ApiCallLimit')", now)
+	for i, st := range []string{relay.Uncertain, relay.Uncertain, relay.Refused, relay.Paid, relay.Sent, relay.Prepared} {
+		exec("INSERT INTO orders(shop_id, supplier, reference, sent_reference, account_id, state, attempts, amount, currency, pay_type, sandbox, created_at, updated_at) VALUES(1,'cj',?,?,2,?,1,1999,'EUR',3,1,?,?)",
+			"R"+strconv.Itoa(i), "LA-R"+strconv.Itoa(i), st, now, now)
+	}
+	for i, st := range []string{relay.HookUnassigned, relay.HookFailed, relay.HookPending, relay.HookDelivered, relay.HookExpired, relay.HookUnassigned} {
+		exec("INSERT INTO webhooks(account_id, message_id, type, shop_id, state, payload, order_number, reference, attempts, last_error, created_at) VALUES(2,?,'ORDER',?,?,?,?,?,1,'HTTP 500',?)",
+			"m"+strconv.Itoa(i), map[bool]int{true: 0, false: 1}[st == relay.HookUnassigned], st, v.SealBytes("webhook", []byte("{}")), "25122500000000000"+strconv.Itoa(i), "VIEUX-"+strconv.Itoa(i), now)
+	}
+	b.s.Relay.Alert("essai:1", "Alerte <script>d'essai</script>")
+	b.s.Relay.Alert("essai:2", "Seconde alerte")
+
+	step("eton de robot Telegram invalide", "/admin/reglages/telegram", "token", "x", "chat", "12345")
+	step("Telegram enregistré", "/admin/reglages/telegram", "token", bot, "chat", "-100123456")
+	step("ne répond pas", "/admin/reglages/telegram/essai")
+	step("Fuseau inconnu", "/admin/reglages/fuseau", "zone", "Mars/Base")
+	step("Fuseau enregistré", "/admin/reglages/fuseau", "zone", "America/Montreal")
+	step("supplyharbor-20", "/admin/reglages/sauvegarde")
+
+	secrets := []string{appSecret, cjKey, "SECRET", bot, accessToken, refreshToken, first, second, v.Text(), adminPassword}
+	pages := map[string][]string{
+		"/admin":                                 {"Tunnel connecté", "Seconde alerte", "&lt;script&gt;", "clé de chiffrement"},
+		"/admin/comptes":                         {"/oauth/callback", "Appli 2", "Acheteur-FR", "3 comptes par adresse IP"},
+		"/admin/comptes/1":                       {"À reconnecter avant", "Lever la pause", "Reconnecter"},
+		"/admin/comptes/2":                       {"12,34 USD", "Tâches de fond ralenties", "99,90"},
+		"/admin/boutiques":                       {"Lampes &lt;b&gt;", "Activés"},
+		"/admin/boutiques/1":                     {"wp-json/dbg/v1/cj-webhook", "Révoquer"},
+		"/admin/commandes":                       {"R0", "Importée", "19,99 EUR"},
+		"/admin/commandes?etat=payee&boutique=1": {"R3"},
+		"/admin/commandes/3":                     {"Vérifiez chez le fournisseur", "LA-R0"},
+		"/admin/commandes/6":                     {"Payée"},
+		"/admin/webhooks":                        {"À attribuer", "En échec", "HTTP 500", "VIEUX-0"},
+		"/admin/activite":                        {"Appli 2", "limite:ApiCallLimit", "Relais"},
+		"/admin/reglages":                        {"America/Montreal", "/admin/reglages/adresse", "Télécharger la clé", "essai"},
+	}
+	for path, texts := range pages {
+		code, body := b.get(path)
+		b.want(code, body, 200, append(texts, "</html>")...)
+		for _, x := range secrets {
+			if strings.Contains(body, x) {
+				t.Errorf("secret « %s » visible dans %s", x, path)
+			}
+		}
+		if strings.Contains(body, "style=") || strings.Contains(body, "onclick") || strings.Contains(body, "<script>") {
+			t.Errorf("style ou script en ligne dans %s", path)
+		}
+	}
+	if _, body = b.get("/admin/commandes?etat=payee&boutique=1"); strings.Contains(body, ">R0<") {
+		t.Error("filtre des commandes sans effet")
+	}
+	for _, path := range []string{"/admin/comptes/99", "/admin/boutiques/99", "/admin/commandes/99", "/admin/commandes/abc", "/admin/rien"} {
+		if code, _ := b.get(path); code != 404 {
+			t.Errorf("%s : statut %d", path, code)
+		}
+	}
+	for _, x := range secrets {
+		if strings.Contains(b.logs.String(), x) {
+			t.Errorf("secret « %s » dans les journaux", x)
+		}
+	}
+
+	step("ndiquez le numéro", "/admin/commandes/3/creee", "numbers", " ")
+	step("marquée « créée »", "/admin/commandes/3/creee", "numbers", "2512250000000000077")
+	step("marquée « non créée »", "/admin/commandes/4/non-creee")
+	step("n&#39;est plus incertaine", "/admin/commandes/4/non-creee")
+	if o, _ := b.s.Relay.Order(3); o.State != relay.Created || len(o.Numbers) != 1 {
+		t.Errorf("commande 3 : %+v", o)
+	}
+	step("Message attribué", "/admin/webhooks/1/attribuer", "shop", "1")
+	step("Message relancé", "/admin/webhooks/2/relancer")
+	step("Message effacé", "/admin/webhooks/6/effacer")
+	step("Alerte fermée", "/admin/alertes/1/fermer")
+	if body = step("Alertes fermées", "/admin/alertes/fermer"); strings.Contains(body, "Seconde alerte") {
+		t.Error("alerte non fermée")
+	}
+	step("Liaison révoquée", "/admin/boutiques/1/revoquer")
+	step("Alertes Telegram coupées", "/admin/reglages/telegram", "off", "1")
+	step("upprimez d", "/admin/applications/1/supprimer")
+}
+
+func TestAdminKeyOnce(t *testing.T) {
+	b := newAdmin(t)
+	b.signIn(adminPassword)
+	code, body := b.post("/admin/reglages/cle", "password", "faux")
+	b.want(code, body, 200, "Mot de passe incorrect")
+	code, body = b.post("/admin/reglages/cle", "password", adminPassword)
+	if code != 200 || strings.TrimSpace(body) != b.s.Vault.Text() {
+		t.Fatalf("clé non donnée : %d", code)
+	}
+	code, body = b.post("/admin/reglages/cle", "password", adminPassword)
+	b.want(code, body, 200, "déjà été téléchargée")
+	if strings.Contains(body, b.s.Vault.Text()) || strings.Contains(b.logs.String(), b.s.Vault.Text()) {
+		t.Fatal("clé montrée deux fois ou écrite dans les journaux")
+	}
+	if _, body = b.get("/admin"); strings.Contains(body, "Téléchargez-la") {
+		t.Fatal("le rappel devrait avoir disparu")
+	}
+}
+
+func TestAdminChangePassword(t *testing.T) {
+	b := newAdmin(t)
+	b.signIn(adminPassword)
+	other := &http.Client{}
+	other.Jar, _ = cookiejar.New(nil)
+	if code, _ := b.read(other.PostForm(b.url+"/admin/connexion", url.Values{"password": {adminPassword}})); code != 200 {
+		t.Fatal("seconde connexion")
+	}
+	const next = "un autre mot de passe"
+	code, body := b.post("/admin/reglages/motdepasse", "password", "faux", "new_password", next, "new_password2", next)
+	b.want(code, body, 200, "actuel incorrect")
+	code, body = b.post("/admin/reglages/motdepasse", "password", adminPassword, "new_password", next, "new_password2", next)
+	b.want(code, body, 200, "État du relais")
+	if !b.s.CheckPassword(next) {
+		t.Fatal("mot de passe inchangé")
+	}
+	if _, body = b.read(other.Get(b.url + "/admin")); !strings.Contains(body, "Se connecter") {
+		t.Fatal("l'autre session devait être fermée")
+	}
+}
+
+// Des inconnus qui multiplient les essais ne ferment pas la porte à l'administrateur.
+func TestLoginFlood(t *testing.T) {
+	s := &Server{Now: time.Now, limits: &limiter{seen: map[string][]time.Time{}}, busy: &limiter{seen: map[string][]time.Time{}}}
+	try := func(ip string) bool {
+		r := httptest.NewRequest("POST", "/admin/connexion", nil)
+		r.Header.Set("CF-Connecting-IP", ip)
+		return s.mayTry(r)
+	}
+	n := 0
+	for i := range 200 { // Un seul bloc IPv6 : un seul visiteur.
+		if try(fmt.Sprintf("2001:db8:0:1::%x", i)) {
+			n++
+		}
+	}
+	if n != loginTries {
+		t.Errorf("%d essais depuis un même bloc", n)
+	}
+	for i := range 100 {
+		try(fmt.Sprintf("198.51.100.%d", i))
+	}
+	if !try("192.0.2.1") || !try("192.0.2.1") || try("192.0.2.1") {
+		t.Error("administrateur bloqué, ou pas de frein")
+	}
+}
