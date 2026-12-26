@@ -1,0 +1,47 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Aucun fichier .env dans le dépôt
+        run: |
+          if git ls-files | grep -E '(^|/)\.env'; then echo "Un fichier .env est présent."; exit 1; fi
+      - name: Format
+        run: test -z "$(gofmt -l .)" || { gofmt -d .; exit 1; }
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  image:
+    runs-on: ubuntu-24.04-arm # machine ARM, comme le serveur
+    needs: tests
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Démarrage sur une machine vierge
+        run: |
+          docker compose up -d --build --wait --wait-timeout 90
+          for i in $(seq 1 60); do
+            if docker compose logs | grep -q "INSTALLATION DE SUPPLYHARBOR"; then break; fi
+            sleep 1
+          done
+          docker compose logs | grep -A4 "INSTALLATION DE SUPPLYHARBOR"
+          docker compose logs | grep -Eq "trycloudflare\.com|ssh -L 8787:127\.0\.0\.1:8787"
+      - name: Les données survivent à un redémarrage
+        run: |
+          docker compose exec -T supplyharbor supplyharbor nouveau-code
+          docker compose down
+          docker compose up -d --wait --wait-timeout 90
+          docker compose exec -T supplyharbor supplyharbor sante
+          docker compose down
+          # -v efface le volume de la machine de test.
+          docker compose down -v

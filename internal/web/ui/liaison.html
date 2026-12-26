@@ -1,0 +1,6 @@
+{{define "content"}}{{with .Data}}<div class="card">
+<p class="note warn">Ce code n'est affiché qu'une fois. Il donne accès au relais : ne l'envoyez à personne.</p>
+<div class="copy"><code id="liaison">{{.Code}}</code><button type="button" data-copy="#liaison">Copier</button></div>
+<p>Dans la boutique, ouvrez les réglages d'Encaisse et collez-le dans le champ de liaison du relais. Il vaut pour AliExpress et pour CJ.</p>
+<p>Code perdu ? Renouvelez-le : l'ancien cesse alors de fonctionner.</p>
+<p><a class="button quiet" href="/admin/boutiques/{{.Shop.ID}}">J'ai copié le code</a></p></div>{{end}}{{end}}

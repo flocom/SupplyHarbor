@@ -1,0 +1,45 @@
+{{define "content"}}{{$csrf := .CSRF}}{{with .Data}}
+<h2>AliExpress</h2>
+<div class="card"><h3>Adresse de retour</h3>
+{{if .Callback}}<p>Copiez-la à l'identique dans chaque application AliExpress (champ « Callback URL »). Elle est la même pour toutes.</p>
+<div class="copy"><code id="retour">{{.Callback}}</code><button type="button" class="quiet" data-copy="#retour">Copier</button></div>
+{{else}}<p>Enregistrez d'abord l'adresse publique du relais.</p>{{end}}</div>
+{{$apps := .Apps}}
+{{range .Apps}}<details class="card"><summary>Application « {{.Name}} » <span class="soft">App Key {{.Key}}</span></summary>
+<form method="post" action="/admin/applications/{{.ID}}"><input type="hidden" name="csrf" value="{{$csrf}}">
+<label>Nom<input name="name" value="{{.Name}}" maxlength="60" required></label>
+<label>Nouvel App Secret <small>Laissez vide pour garder l'actuel. Il n'est jamais affiché.</small><input type="password" name="app_secret" autocomplete="off"></label>
+<label>Écart entre deux appels, en millisecondes <small>1000 : un appel par seconde. Partagé par tous les acheteurs de l'application.</small><input name="rate_ms" inputmode="numeric" value="{{.RateMS}}"></label>
+<button>Enregistrer</button></form>
+<form method="post" action="/admin/applications/{{.ID}}/supprimer" data-confirm="Supprimer cette application ?"><input type="hidden" name="csrf" value="{{$csrf}}"><p><button class="danger">Supprimer</button></p></form></details>{{end}}
+<details class="card"{{if not .Apps}} open{{end}}><summary>Ajouter une application AliExpress</summary>
+<p>Vous trouvez l'App Key et l'App Secret sur openservice.aliexpress.com, dans votre application.</p>
+<form method="post" action="/admin/applications"><input type="hidden" name="csrf" value="{{$csrf}}">
+<label>Nom <small>Pour vous repérer.</small><input name="name" maxlength="60" required></label>
+<label>App Key<input name="app_key" inputmode="numeric" autocomplete="off" required></label>
+<label>App Secret <small>Gardé chiffré, jamais réaffiché.</small><input type="password" name="app_secret" autocomplete="off" required></label>
+<button>Ajouter l'application</button></form></details>
+{{if .Apps}}
+{{if .AE}}<div class="grid">{{range .AE}}{{template "account" .}}{{end}}</div>{{end}}
+<details class="card"{{if not .AE}} open{{end}}><summary>Ajouter un compte acheteur AliExpress</summary>
+<form method="post" action="/admin/comptes/aliexpress"><input type="hidden" name="csrf" value="{{$csrf}}">
+<label>Nom<input name="name" maxlength="60" required></label>
+<label>Application<select name="app">{{range $apps}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
+<button>Ajouter, puis connecter</button></form></details>{{end}}
+
+<h2>CJ Dropshipping</h2>
+<p class="note{{if ge .Used 3}} warn{{end}}">CJ accepte au plus 3 comptes par adresse IP sur 24 heures, sauf ceux dont la liste blanche d'IP est activée (niveau 2 ou plus). {{if .CJInUse}}Utilisés depuis 24 heures : {{range $i, $n := .CJInUse}}{{if $i}}, {{end}}{{$n}}{{end}}.{{end}} Le relais bloque le 4<sup>e</sup> avant tout appel.</p>
+{{if .CJ}}<div class="grid">{{range .CJ}}{{template "account" .}}{{end}}</div>{{end}}
+<details class="card"{{if not .CJ}} open{{end}}><summary>Ajouter un compte CJ</summary>
+<form method="post" action="/admin/comptes/cj"><input type="hidden" name="csrf" value="{{$csrf}}">
+<label>Nom<input name="name" maxlength="60" required></label>
+<label>Clé API <small>Dans CJ : Autorisation, puis API. Gardée chiffrée, jamais réaffichée.</small><input type="password" name="api_key" autocomplete="off" required></label>
+<label>Vitesse <small>Requêtes par seconde, selon le niveau du compte. Le bouton « Tester » la lit chez CJ.</small><select name="level"><option>1</option><option>2</option><option>4</option><option>6</option></select></label>
+<label class="check"><input type="checkbox" name="whitelist"><span>Liste blanche activée<small>À cocher seulement si l'adresse IP de ce serveur est déclarée dans CJ.</small></span></label>
+<button>Ajouter le compte</button></form></details>
+{{end}}{{end}}
+{{define "account"}}{{$t := .Tag}}<div class="card"><div class="row between"><h3><a href="/admin/comptes/{{.ID}}">{{.Name}}</a></h3><span class="tag {{$t.Class}}">{{$t.Text}}</span></div>
+<dl>{{if .AppName}}<dt>Application</dt><dd>{{.AppName}}</dd>{{end}}{{if .ExtLabel}}<dt>Compte</dt><dd>{{.ExtLabel}}</dd>{{end}}
+{{if .Limit}}<dt>À reconnecter avant</dt><dd>{{if .Soon}}<span class="tag bad">{{date .Limit}}</span>{{else}}{{date .Limit}}{{end}}</dd>{{end}}
+{{if ge .PointsLeft 0}}<dt>Points</dt><dd>{{if .LowPoints}}<span class="tag warn">{{.PointsLeft}} / {{.PointsTotal}}</span>{{else}}{{.PointsLeft}}{{if .PointsTotal}} / {{.PointsTotal}}{{end}}{{end}}</dd>{{end}}
+<dt>Boutiques</dt><dd>{{range $i, $n := .Shops}}{{if $i}}, {{end}}{{$n}}{{else}}aucune{{end}}</dd></dl></div>{{end}}

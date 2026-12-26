@@ -1,0 +1,7 @@
+{{define "content"}}{{with .Data}}
+{{if not .Settings}}<ol class="steps"><li class="done">Code</li><li class="done">Compte</li><li class="done">Adresse</li><li class="now">Vérification</li></ol>{{end}}
+<section class="card"><p>Nouvelle adresse : <strong>{{.Pending}}</strong></p>
+<p>Le relais vérifie maintenant qu'elle répond depuis Internet. Cela peut prendre une minute : gardez cette page ouverte.</p>
+<form method="post" action="{{.Base}}/verifier"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Vérifier et enregistrer</button></form></section>
+<form method="post" action="{{.Base}}/annuler"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="quiet">Choisir une autre adresse</button></form>
+{{end}}{{end}}

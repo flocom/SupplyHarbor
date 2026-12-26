@@ -1,0 +1,30 @@
+{{define "content"}}{{$csrf := .CSRF}}{{with .Data}}{{$d := .}}
+<div class="card"><h2>Adresse publique</h2><p><strong>{{.Address}}</strong> <span class="soft">Tunnel {{.Tunnel}}</span></p>
+<p>Si vous la changez, il faudra modifier l'adresse de retour chez AliExpress et renouveler le code de liaison des boutiques.</p>
+<p><a class="button quiet" href="/admin/reglages/adresse">Changer l'adresse</a></p></div>
+<div class="card" id="cle"><h2>Clé de chiffrement</h2>
+{{if .KeySaved}}<p><span class="tag ok">Téléchargée</span> le {{date .KeyAt}}.</p><p>Elle n'est donnée qu'une fois ici. Pour la relire, passez par le serveur : le README donne la commande.</p>
+{{else}}<p class="note warn">Les sauvegardes ne contiennent pas cette clé. Si le serveur est perdu, elles sont inutilisables sans elle. Rangez-la ailleurs, par exemple dans votre gestionnaire de mots de passe.</p>
+<form method="post" action="/admin/reglages/cle"><input type="hidden" name="csrf" value="{{$csrf}}">
+<label>Votre mot de passe <small>Le téléchargement n'est possible qu'une fois.</small><input type="password" name="password" autocomplete="current-password" required></label>
+<button>Télécharger la clé</button></form>{{end}}</div>
+<div class="card"><h2>Sauvegardes</h2><p>Une par jour, les 7 dernières sont gardées sur le serveur.</p>
+{{if .Backups}}<ul>{{range .Backups}}<li>{{.}}</li>{{end}}</ul>{{else}}<p class="soft">Aucune pour l'instant.</p>{{end}}
+<form method="post" action="/admin/reglages/sauvegarde"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="quiet">Sauvegarder maintenant</button></form></div>
+<div class="card"><h2>Alertes Telegram</h2><p>Facultatif. Le relais envoie seulement des messages : un robot déjà utilisé par une boutique convient.</p>
+<form method="post" action="/admin/reglages/telegram"><input type="hidden" name="csrf" value="{{$csrf}}">
+<label>Jeton du robot <small>{{if .Telegram}}Déjà enregistré. Laissez vide pour le garder.{{else}}Donné par @BotFather.{{end}}</small><input type="password" name="token" autocomplete="off"{{if not .Telegram}} required{{end}}></label>
+<label>Destinataire <small>Votre numéro de discussion, ou @nom_du_canal.</small><input name="chat" value="{{.Chat}}" autocomplete="off" required></label>
+<button>Enregistrer</button></form>
+{{if .Telegram}}<div class="row actions"><form method="post" action="/admin/reglages/telegram/essai"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="quiet">Envoyer un essai</button></form>
+<form method="post" action="/admin/reglages/telegram" data-confirm="Couper les alertes Telegram ?"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="off" value="1"><button class="danger">Couper</button></form></div>{{end}}</div>
+<form class="card" method="post" action="/admin/reglages/fuseau"><input type="hidden" name="csrf" value="{{$csrf}}"><h2>Fuseau horaire</h2>
+<label>Fuseau <small>Il décide de l'heure affichée et du début de journée des plafonds.</small><input name="zone" value="{{.Zone}}" list="fuseaux" required></label>
+<datalist id="fuseaux">{{range .Zones}}<option value="{{.}}">{{end}}</datalist>
+<button>Enregistrer</button></form>
+<form class="card" method="post" action="/admin/reglages/motdepasse"><input type="hidden" name="csrf" value="{{$csrf}}"><h2>Mot de passe</h2>
+<label>Mot de passe actuel<input type="password" name="password" autocomplete="current-password" required></label>
+<label>Nouveau mot de passe <small>Au moins {{.MinLength}} caractères. Les autres sessions seront fermées.</small><input type="password" name="new_password" autocomplete="new-password" minlength="{{.MinLength}}" required></label>
+<label>Encore une fois<input type="password" name="new_password2" autocomplete="new-password" minlength="{{.MinLength}}" required></label>
+<button>Changer</button></form>
+<p class="soft">SupplyHarbor {{.Version}}</p>{{end}}{{end}}

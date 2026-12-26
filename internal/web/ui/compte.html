@@ -1,0 +1,45 @@
+{{define "content"}}{{$csrf := .CSRF}}{{with .Data}}{{$a := .A}}{{$cj := eq $a.Supplier "cj"}}{{$t := $a.Tag}}{{$u := printf "/admin/comptes/%d" $a.ID}}
+{{if $a.SuspendedAt}}<div class="note bad"><p>CJ a suspendu l'accès API de ce compte, souvent après 30 jours sans achat.</p>
+<ol><li>Ouvrez CJ avec ce compte, puis la page « API ».</li><li>Réactivez l'accès.</li><li>Cliquez ici.</li></ol>
+<form method="post" action="{{$u}}/reactive"><input type="hidden" name="csrf" value="{{$csrf}}"><button>J'ai réactivé</button></form></div>{{end}}
+<div class="card"><p><span class="tag {{$t.Class}}">{{$t.Text}}</span></p>
+<dl>
+{{if $cj}}<dt>Vitesse</dt><dd>{{$a.Level}} requête(s) par seconde</dd>
+<dt>Points restants</dt><dd>{{if ge $a.PointsLeft 0}}{{$a.PointsLeft}}{{if $a.PointsTotal}} sur {{$a.PointsTotal}}{{end}} <small>lu le {{date $a.PointsAt}}</small>{{if $a.LowPoints}}<span class="tag warn">Tâches de fond ralenties</span>{{end}}{{else}}pas encore lus{{end}}</dd>
+<dt>Solde</dt><dd>{{if $a.BalanceAt}}{{money $a.Balance}} USD <small>lu le {{date $a.BalanceAt}}</small>{{else}}pas encore lu{{end}}</dd>
+<dt>Webhooks</dt><dd>{{if $a.WebhookError}}<span class="tag bad">Non enregistrés</span> {{$a.WebhookError}}{{else if $a.WebhookURL}}enregistrés le {{date $a.WebhookAt}}{{else}}pas encore enregistrés (dès qu'une boutique utilise ce compte){{end}}</dd>
+{{else}}<dt>Application</dt><dd>{{$a.AppName}}</dd>
+<dt>Acheteur</dt><dd>{{if $a.ExtLabel}}{{$a.ExtLabel}}{{else if $a.ExtID}}connecté, sans nom{{else}}pas encore connecté{{end}}</dd>
+{{if $a.Limit}}<dt>À reconnecter avant</dt><dd>{{if $a.Soon}}<span class="tag bad">{{date $a.Limit}}</span>{{else}}{{date $a.Limit}}{{end}}</dd>{{end}}
+{{if $a.PauseEnd}}<dt>Lectures en pause</dt><dd>jusqu'au {{date $a.PauseEnd}}. Achats et suivi continuent.</dd>{{end}}{{end}}
+<dt>Boutiques</dt><dd>{{range $i, $n := $a.Shops}}{{if $i}}, {{end}}{{$n}}{{else}}aucune{{end}}</dd>
+<dt>Commandes ouvertes</dt><dd>{{$a.Open}}</dd>
+<dt>Dernier achat</dt><dd>{{date $a.Last}}</dd></dl>
+<div class="row">
+{{if not $cj}}<form method="post" action="{{$u}}/connecter"><input type="hidden" name="csrf" value="{{$csrf}}"><button>{{if $a.ExtID}}Reconnecter{{else}}Connecter à AliExpress{{end}}</button></form>{{end}}
+<form method="post" action="{{$u}}/tester"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="quiet">Tester</button></form>
+{{if $cj}}<form method="post" action="{{$u}}/solde"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="quiet">Lire le solde</button></form>
+<form method="post" action="{{$u}}/webhook" data-confirm="CJ n'accepte qu'une adresse : celle du relais remplacera l'adresse actuelle. Continuer ?"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="quiet">Enregistrer les webhooks</button></form>{{end}}
+{{if $a.PauseEnd}}<form method="post" action="{{$u}}/pause"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="quiet">Lever la pause</button></form>{{end}}
+</div></div>
+<form class="card" method="post" action="{{$u}}"><input type="hidden" name="csrf" value="{{$csrf}}">
+<h2>Modifier</h2>
+<label>Nom<input name="name" value="{{$a.Name}}" maxlength="60" required></label>
+{{if $cj}}<label>Nouvelle clé API <small>Laissez vide pour garder l'actuelle.</small><input type="password" name="api_key" autocomplete="off"></label>
+<label>Vitesse <small>Requêtes par seconde.</small><select name="level">{{range .Levels}}<option{{if eq . $a.Level}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+<label class="check"><input type="checkbox" name="whitelist"{{if $a.Whitelist}} checked{{end}}><span>Liste blanche activée<small>L'adresse IP de ce serveur est déclarée dans CJ : le compte ne compte plus dans la limite de 3.</small></span></label>
+<label>M'alerter si le solde passe sous <small>En dollars. Vide : pas d'alerte.</small><input name="balance_min" inputmode="decimal" value="{{.Threshold}}"></label>{{end}}
+<button>Enregistrer</button></form>
+{{template "caps" .Caps}}
+<div class="card"><h2>Arrêter ou retirer</h2>
+<form method="post" action="{{$u}}/arret" data-confirm="{{if $a.Stopped}}Reprendre les achats de ce compte ?{{else}}Arrêter tous les achats de ce compte ?{{end}}"><input type="hidden" name="csrf" value="{{$csrf}}">{{if $a.Stopped}}<p>Les achats de ce compte sont arrêtés.</p><button>Reprendre les achats</button>{{else}}<input type="hidden" name="on" value="1"><p>Arrêt d'urgence : plus aucun achat avec ce compte. Lectures et suivi continuent.</p><button class="danger">Arrêter les achats</button>{{end}}</form>
+<form method="post" action="{{$u}}/desactiver"><input type="hidden" name="csrf" value="{{$csrf}}">{{if $a.Disabled}}<p>Ce compte est désactivé.</p><button>Réactiver</button>{{else}}<input type="hidden" name="on" value="1"><p>Désactiver : ni achat ni lecture, mais le suivi des commandes passées continue.</p><button class="danger">Désactiver</button>{{end}}</form>
+<form method="post" action="{{$u}}/supprimer" data-confirm="Supprimer ce compte et ses secrets ?"><input type="hidden" name="csrf" value="{{$csrf}}"><p>Supprimer : possible seulement sans commande ouverte ni boutique reliée.</p><button class="danger">Supprimer</button></form></div>
+{{end}}{{end}}
+{{define "caps"}}<form class="card" method="post" action="{{.Action}}"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<h2>Plafonds par jour</h2>
+<p class="soft">Un champ vide retire le plafond. Les devises ne s'additionnent pas : dès qu'un montant est fixé, un achat dans une devise sans plafond est refusé.</p>
+<label>Nombre d'achats<input name="count" inputmode="numeric" value="{{.Count}}"></label>
+{{range .Rows}}<label>Montant en {{.Currency}}<input name="cap_{{.Currency}}" inputmode="decimal" value="{{.Amount}}"></label>{{end}}
+<div class="pair"><label>Autre devise<input name="new_currency" maxlength="3" placeholder="GBP" autocapitalize="characters"></label><label>Montant<input name="new_amount" inputmode="decimal"></label></div>
+<button>Enregistrer les plafonds</button></form>{{end}}

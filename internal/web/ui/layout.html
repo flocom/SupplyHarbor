@@ -1,0 +1,32 @@
+{{define "layout"}}<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · SupplyHarbor</title>
+<link rel="icon" href="/admin/static/logo.svg">
+<link rel="stylesheet" href="/admin/static/style.css">
+<script src="/admin/static/app.js" defer></script>
+</head>
+<body{{if not .Nav}} class="solo"{{end}}>
+<header>
+<a class="brand" href="/admin"><img src="/admin/static/logo.svg" alt="" width="26" height="26"> SupplyHarbor</a>
+{{if .Nav}}<nav aria-label="Rubriques">
+<a href="/admin"{{if eq .Nav "accueil"}} aria-current="page"{{end}}>Accueil</a>
+<a href="/admin/comptes"{{if eq .Nav "comptes"}} aria-current="page"{{end}}>Comptes</a>
+<a href="/admin/boutiques"{{if eq .Nav "boutiques"}} aria-current="page"{{end}}>Boutiques</a>
+<a href="/admin/commandes"{{if eq .Nav "commandes"}} aria-current="page"{{end}}>Commandes</a>
+<a href="/admin/webhooks"{{if eq .Nav "webhooks"}} aria-current="page"{{end}}>Webhooks</a>
+<a href="/admin/activite"{{if eq .Nav "activite"}} aria-current="page"{{end}}>Activité</a>
+<a href="/admin/reglages"{{if eq .Nav "reglages"}} aria-current="page"{{end}}>Réglages</a>
+</nav>
+<form method="post" action="/admin/deconnexion"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="quiet">Déconnexion</button></form>{{end}}
+</header>
+<main>
+<h1>{{.Title}}</h1>
+{{if .Flash}}<p class="note ok" role="status">{{.Flash}}</p>{{end}}
+{{if .Error}}<p class="note bad" role="alert">{{.Error}}</p>{{end}}
+{{template "content" .}}
+</main>
+</body>
+</html>{{end}}
