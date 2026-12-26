@@ -92,6 +92,7 @@ func newWorld(t *testing.T) *world {
 	o.AliExpress, o.CJ, o.Telegram = refused, refused, refused
 	o.CloseDelay, o.VerifyFor, o.VerifyEvery, o.URLWait = 30*time.Millisecond, 400*time.Millisecond, 20*time.Millisecond, 300*time.Millisecond
 	o.DrainFor = 2 * time.Second
+	o.UpdateBase = "" // Aucun test ne lit GitHub.
 	_, o.EdgePort, _ = net.SplitHostPort(edge.Listener.Addr().String())
 	if err := os.Mkdir(o.Dir, 0o700); err != nil {
 		t.Fatal(err)

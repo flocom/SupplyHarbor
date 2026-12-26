@@ -350,6 +350,9 @@ func (s *Server) stopAll(r *http.Request, _ int64) (string, string, error) {
 
 // --- Réglages ---
 
+// KeyManualUpdate est posé quand les mises à jour automatiques sont coupées.
+const KeyManualUpdate = "maj_manuelle"
+
 type settingData struct {
 	Address   string
 	Tunnel    string
@@ -361,6 +364,7 @@ type settingData struct {
 	KeyAt     int64
 	Backups   []string
 	Version   string
+	Manual    bool // mises à jour automatiques coupées
 	MinLength int
 }
 
@@ -393,13 +397,23 @@ func (s *Server) settingRoutes(on func(string, http.HandlerFunc)) {
 	on("POST /admin/reglages/sauvegarde", s.do(back, func(r *http.Request, _ int64) (string, string, error) {
 		return "", "Sauvegarde du jour écrite.", s.Relay.Backup(r.Context())
 	}))
+	on("POST /admin/reglages/maj", s.do(back, func(r *http.Request, _ int64) (string, string, error) {
+		if checked(r, "off") {
+			return "", "Mises à jour automatiques coupées.", store.SetSetting(s.DB, KeyManualUpdate, "1")
+		}
+		return "", "Mises à jour automatiques activées.", store.SetSetting(s.DB, KeyManualUpdate, "")
+	}))
+	on("POST /admin/reglages/maj/maintenant", s.do(back, func(r *http.Request, _ int64) (string, string, error) {
+		done, err := s.Host.UpdateNow(r.Context())
+		return "", done, err
+	}))
 	on("POST /admin/reglages/motdepasse", s.changePassword)
 	on("POST /admin/reglages/cle", s.downloadKey)
 }
 
 func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	d := settingData{
-		Address: s.Address(), Tunnel: s.Host.TunnelState(), Version: s.Host.Version(), Zone: s.Relay.Zone().String(), MinLength: minPassword,
+		Address: s.Address(), Tunnel: s.Host.TunnelState(), Version: s.Host.Version(), Manual: store.Setting(s.DB, KeyManualUpdate) != "", Zone: s.Relay.Zone().String(), MinLength: minPassword,
 		Zones: []string{"Europe/Paris", "Europe/Brussels", "Europe/Zurich", "America/Montreal", "America/Guadeloupe", "America/Martinique", "America/Cayenne", "Indian/Reunion", "Pacific/Noumea", "Pacific/Tahiti", "Asia/Bangkok", "Etc/UTC"},
 	}
 	d.Chat, d.Telegram = s.Relay.Telegram()

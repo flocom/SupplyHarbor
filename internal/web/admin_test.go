@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
@@ -28,6 +29,9 @@ type adminHost struct{ Host }
 
 func (adminHost) TunnelState() string { return "connecté" }
 func (adminHost) Version() string     { return "essai" }
+func (adminHost) UpdateNow(context.Context) (string, error) {
+	return "Aucune version plus récente à installer.", nil
+}
 
 const adminPassword = "un mot de passe assez long"
 

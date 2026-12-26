@@ -56,6 +56,8 @@ Supplier APIs are designed for one store. Running several stores raises the same
 - **Admin panel.** Orders, accounts, stores, errors, pauses and webhooks, readable on a phone. The
   interface is in French.
 - **Built-in Cloudflare Tunnel.** Public HTTPS address without opening a port.
+- **Automatic updates.** New GitHub releases are installed within the hour, with rollback if the new
+  version does not start.
 - **Telegram alerts** (optional) for uncertain orders, low balance, reached caps and failed webhooks.
 - **No configuration files.** No `.env`, no environment variables, no Redis, no Postgres. SQLite only.
 
@@ -98,7 +100,13 @@ the setup assistant:
 3. Let SupplyHarbor check the address. The temporary access then closes.
 4. Add your AliExpress and CJ accounts, then your stores.
 
-To update:
+### Automatic updates
+
+SupplyHarbor checks GitHub for a new release every hour. It verifies the SHA-256 checksum, lets running
+purchases finish, copies the database and restarts in seconds. If the new version fails to start, it goes
+back to the previous one. You can switch to manual updates in the settings.
+
+To also refresh `cloudflared` and the base image, run this from time to time:
 
 ```bash
 git pull && docker compose up -d --build
@@ -165,6 +173,11 @@ No. The Docker image targets `linux/arm64` only.
 ### Do I need Redis, Postgres or a `.env` file?
 
 No. SupplyHarbor is one Go binary with an embedded SQLite database. Everything is set up in the browser.
+
+### Does SupplyHarbor update itself?
+
+Yes. Installed relays pick up new GitHub releases automatically, without access to the Docker socket and
+without a second container such as Watchtower.
 
 ### Can I add another dropshipping supplier?
 

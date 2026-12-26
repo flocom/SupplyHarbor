@@ -29,6 +29,7 @@ import (
 type apiHost struct{}
 
 func (apiHost) Zones(context.Context, string) ([]cloudflare.Zone, error) { return nil, nil }
+func (apiHost) UpdateNow(context.Context) (string, error)                { return "", nil }
 func (apiHost) CreateTunnel(context.Context, string, cloudflare.Zone, string) (string, error) {
 	return "", nil
 }

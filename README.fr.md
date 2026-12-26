@@ -195,6 +195,19 @@ de la sauvegarde : n'ajoutez pas de compte CJ pendant 24 heures.
 
 ## Mettre à jour
 
+**Le relais se met à jour tout seul.** Chaque heure, il cherche une nouvelle version publiée sur
+GitHub. Il la télécharge, contrôle son empreinte, termine les achats en cours, copie la base, puis
+redémarre en quelques secondes. Si la nouvelle version ne démarre pas après 3 essais, il remet
+l'ancienne avec sa base et vous prévient.
+
+Dans **Réglages**, vous pouvez passer en manuel ou chercher une version tout de suite.
+
+L'empreinte vient de GitHub, comme le programme : quiconque contrôle le compte GitHub du projet peut
+donc publier une version. Protégez ce compte avec la double authentification.
+
+Seul le relais se met à jour ainsi. Pour renouveler aussi `cloudflared` et l'image de base, lancez de
+temps en temps :
+
 ```bash
 git pull && docker compose up -d --build
 ```
@@ -275,6 +288,12 @@ Laissez aussi `/.well-known/supplyharbor`, qui sert à vérifier l'adresse.
   incertaine.
 - **Paiement automatique AliExpress** : si Encaisse demande `try_to_pay`, AliExpress peut débiter
   tout de suite. Les achats et les plafonds du relais s'y appliquent.
+
+## Publier une version
+
+Augmentez `Version` dans `internal/app/app.go`, puis fusionnez dans `main`. Si les tests passent,
+GitHub publie la version, et les relais installés la prennent dans l'heure. Sans changement de
+`Version`, rien n'est publié.
 
 ## Développer
 
