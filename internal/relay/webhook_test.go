@@ -494,6 +494,9 @@ func TestNothingLeaks(t *testing.T) {
 	}
 	for where, text := range hay {
 		for _, x := range append(append([]string{}, client...), secrets...) {
+			if x == e.Vault.Text() && strings.HasPrefix(where, "/sauvegardes/") {
+				continue // Une sauvegarde contient sa clé, et elle seule.
+			}
 			if strings.Contains(text, x) {
 				t.Errorf("« %s » en clair dans %s", x, where)
 			}

@@ -1,9 +1,12 @@
 package web
 
 import (
-	"database/sql"
 	"errors"
+	"io"
 	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -12,9 +15,6 @@ import (
 	"github.com/flocom/supplyharbor/internal/store"
 	"github.com/flocom/supplyharbor/internal/supplier"
 )
-
-// KeySaved : date à laquelle l'administrateur a téléchargé la clé de chiffrement.
-const KeySaved = "cle_telechargee"
 
 func (s *Server) adminRoutes(mux *http.ServeMux) {
 	on := func(pattern string, h http.HandlerFunc) { mux.HandleFunc(pattern, s.protect(scopeAdmin, s.denied, h)) }
@@ -253,12 +253,11 @@ type homeData struct {
 	Stopped  bool
 	Tunnel   label
 	Address  string
-	KeySaved bool
 	Legacy   bool
 }
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
-	d := homeData{Stopped: s.Relay.Stopped(), Address: s.Address(), KeySaved: store.Setting(s.DB, KeySaved) != "", Legacy: s.legacy()}
+	d := homeData{Stopped: s.Relay.Stopped(), Address: s.Address(), Legacy: s.legacy()}
 	var err error
 	if d.Counts, err = s.Relay.Counts(); err != nil {
 		s.broken(w, r, err)
@@ -308,8 +307,6 @@ type settingData struct {
 	Telegram bool
 	Zone     string
 	Zones    []string
-	KeySaved bool
-	KeyAt    int64
 	Backups  []string
 	Version  string
 	Manual   bool   // mises à jour automatiques coupées
@@ -356,7 +353,7 @@ func (s *Server) settingRoutes(on func(string, http.HandlerFunc)) {
 		done, err := s.Host.UpdateNow(r.Context())
 		return "", done, err
 	}))
-	on("POST /admin/reglages/cle", s.downloadKey)
+	on("POST /admin/reglages/sauvegarde/telecharger", s.downloadBackup)
 }
 
 func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
@@ -368,8 +365,6 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		d.Team, d.Who = a.Team, s.session(r).email
 	}
 	d.Chat, d.Telegram = s.Relay.Telegram()
-	d.KeyAt, _ = strconv.ParseInt(store.Setting(s.DB, KeySaved), 10, 64)
-	d.KeySaved = d.KeyAt > 0
 	if s.Relay.BackupDir != "" {
 		var err error
 		if d.Backups, err = store.Backups(s.Relay.BackupDir); err != nil {
@@ -380,32 +375,29 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	s.page(w, r, "reglages", View{Title: "Réglages", Nav: "reglages", Data: d})
 }
 
-var errKeyTaken = errors.New("la clé a déjà été téléchargée")
-
-// downloadKey donne la clé de chiffrement, une seule fois.
-func (s *Server) downloadKey(w http.ResponseWriter, r *http.Request) {
-	fail := func(text string) {
-		s.flash(r, "!"+text)
-		http.Redirect(w, r, "/admin/reglages", http.StatusSeeOther)
-	}
-	err := s.DB.Tx(func(tx *sql.Tx) error {
-		if store.Setting(tx, KeySaved) != "" {
-			return errKeyTaken
-		}
-		return store.SetSetting(tx, KeySaved, strconv.FormatInt(s.Now().Unix(), 10))
-	})
-	if errors.Is(err, errKeyTaken) {
-		fail("La clé a déjà été téléchargée. Pour la relire, passez par le serveur : le README donne la commande.")
-		return
-	}
+// downloadBackup envoie une sauvegarde. Elle contient la clé : c'est un formulaire, jamais un lien.
+func (s *Server) downloadBackup(w http.ResponseWriter, r *http.Request) {
+	list, err := store.Backups(s.Relay.BackupDir)
 	if err != nil {
 		s.broken(w, r, err)
 		return
 	}
-	s.Log.Warn("clé de chiffrement téléchargée par l'administrateur")
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="supplyharbor-cle-secrete.txt"`)
-	_, _ = w.Write([]byte(s.Vault.Text() + "\n"))
+	name := r.PostFormValue("name")
+	if !slices.Contains(list, name) {
+		s.flash(r, "!Cette sauvegarde n'existe plus.")
+		http.Redirect(w, r, "/admin/reglages", http.StatusSeeOther)
+		return
+	}
+	f, err := os.Open(filepath.Join(s.Relay.BackupDir, name))
+	if err != nil {
+		s.broken(w, r, err)
+		return
+	}
+	defer f.Close()
+	s.Log.Warn("sauvegarde téléchargée par l'administrateur", "fichier", name)
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	_, _ = io.Copy(w, f)
 }
 
 // --- Plafonds ---

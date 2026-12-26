@@ -93,7 +93,7 @@ func TestBackup(t *testing.T) {
 			t.Fatal(err)
 		}
 		for range 2 { // Deux fois le même jour : remplacée.
-			if _, err := db.Backup(context.Background(), out, day.AddDate(0, 0, i), 7); err != nil {
+			if _, err := db.Backup(context.Background(), out, "cle-de-test", day.AddDate(0, 0, i), 7); err != nil {
 				t.Fatal(err)
 			}
 		}

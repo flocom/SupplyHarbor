@@ -18,6 +18,7 @@ const (
 	lockFile   = ".verrou"
 	backupDir  = "sauvegardes"
 	beforeName = "avant-restauration.db"
+	beforeKey  = "avant-restauration-cle.txt"
 	keyCheck   = "controle_cle"
 )
 
@@ -44,11 +45,12 @@ func exists(path string) bool {
 func check(v *vault.Vault) string { return v.MAC("controle", []byte("supplyharbor")) }
 
 const (
-	missingKey = "La base existe, mais sa clé de chiffrement (" + vault.KeyFile + ") a disparu de /data. Le relais ne démarre pas, car il ne pourrait plus lire vos secrets. " +
-		"Remettez la clé que vous avez téléchargée :\n" +
-		"  docker compose stop\n  docker compose run --rm -T supplyharbor restaurer-cle < cle-secrete.txt\n  docker compose up -d"
-	wrongKey = "La clé de chiffrement de /data (" + vault.KeyFile + ") n'est pas celle de cette base. Remettez la bonne clé :\n" +
-		"  docker compose stop\n  docker compose run --rm -T supplyharbor restaurer-cle < cle-secrete.txt\n  docker compose up -d"
+	missingKey = "La base existe, mais sa clé de chiffrement (" + vault.KeyFile + ") a disparu de /data. Le relais ne démarre pas, car il ne pourrait plus lire vos secrets. " + bringBack
+	wrongKey   = "La clé de chiffrement de /data (" + vault.KeyFile + ") n'est pas celle de cette base. " + bringBack
+	bringBack  = "Restaurez une sauvegarde, elle contient la bonne clé. Cette commande les liste :\n" +
+		"  docker compose stop\n  docker compose run --rm supplyharbor restaurer\n" +
+		"Si vous avez gardé le fichier de clé, vous pouvez aussi le remettre sans toucher à la base :\n" +
+		"  docker compose run --rm -T supplyharbor restaurer-cle < cle-secrete.txt\n  docker compose up -d"
 )
 
 // openData ouvre la clé et la base. Avec create, un dossier vide est préparé.

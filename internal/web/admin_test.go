@@ -478,7 +478,7 @@ func TestAdminPages(t *testing.T) {
 
 	secrets := []string{appSecret, cjKey, "SECRET", bot, accessToken, refreshToken, first, second, v.Text(), b.proof}
 	pages := map[string][]string{
-		"/admin":                                 {"Tunnel connecté", "Seconde alerte", "&lt;script&gt;", "clé de chiffrement"},
+		"/admin":                                 {"Tunnel connecté", "Seconde alerte", "&lt;script&gt;"},
 		"/admin/comptes":                         {"/oauth/callback", "Appli 2", "Acheteur-FR", "3 comptes par adresse IP"},
 		"/admin/comptes/1":                       {"À reconnecter avant", "Lever la pause", "Reconnecter"},
 		"/admin/comptes/2":                       {"12,34 USD", "Tâches de fond ralenties", "99,90"},
@@ -490,7 +490,7 @@ func TestAdminPages(t *testing.T) {
 		"/admin/commandes/6":                     {"Payée"},
 		"/admin/webhooks":                        {"À attribuer", "En échec", "HTTP 500", "VIEUX-0"},
 		"/admin/activite":                        {"Appli 2", "limite:ApiCallLimit", "Relais"},
-		"/admin/reglages":                        {"America/Montreal", "/admin/reglages/adresse", "Télécharger la clé", "essai", fake.Team, me},
+		"/admin/reglages":                        {"America/Montreal", "/admin/reglages/adresse", "Télécharger", "essai", fake.Team, me},
 	}
 	for path, texts := range pages {
 		code, body := b.get(path)
@@ -537,20 +537,29 @@ func TestAdminPages(t *testing.T) {
 	step("upprimez d", "/admin/applications/1/supprimer")
 }
 
-func TestAdminKeyOnce(t *testing.T) {
+func TestAdminBackupDownload(t *testing.T) {
 	b := newAdmin(t)
 	b.enter(adminAUD, me)
-	code, body := b.post("/admin/reglages/cle")
-	if code != 200 || strings.TrimSpace(body) != b.s.Vault.Text() {
-		t.Fatalf("clé non donnée : %d", code)
+	code, body := b.post("/admin/reglages/sauvegarde")
+	b.want(code, body, 200, "Télécharger", "contient tous vos accès")
+	list, _ := store.Backups(b.s.Relay.BackupDir)
+	code, body = b.post("/admin/reglages/sauvegarde/telecharger", "name", list[0])
+	if code != 200 || !strings.HasPrefix(body, "SQLite format 3") || !strings.Contains(body, b.s.Vault.Text()) {
+		t.Fatalf("sauvegarde incomplète : %d", code)
 	}
-	code, body = b.post("/admin/reglages/cle")
-	b.want(code, body, 200, "déjà été téléchargée")
-	if strings.Contains(body, b.s.Vault.Text()) || strings.Contains(b.logs.String(), b.s.Vault.Text()) {
-		t.Fatal("clé montrée deux fois ou écrite dans les journaux")
+	for _, name := range []string{"", "../" + store.File, "../cle-secrete.txt"} {
+		code, body = b.post("/admin/reglages/sauvegarde/telecharger", "name", name)
+		b.want(code, body, 200, "existe plus")
 	}
-	if _, body = b.get("/admin"); strings.Contains(body, "Téléchargez-la") {
-		t.Fatal("le rappel devrait avoir disparu")
+	if code, _ = b.get("/admin/reglages/sauvegarde/telecharger?name=" + list[0]); code == 200 {
+		t.Fatal("téléchargement par un simple lien")
+	}
+	b.proof = ""
+	if code, _ = b.post("/admin/reglages/sauvegarde/telecharger", "name", list[0]); code != 403 {
+		t.Fatalf("sans Cloudflare : %d", code)
+	}
+	if strings.Contains(b.logs.String(), b.s.Vault.Text()) || store.Setting(b.s.DB, store.BackupKey) != "" {
+		t.Fatal("clé dans les journaux ou dans la base en service")
 	}
 }
 
