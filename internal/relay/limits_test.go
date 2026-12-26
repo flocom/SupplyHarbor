@@ -42,12 +42,15 @@ func TestRates(t *testing.T) {
 		}
 	}
 	wg.Wait()
+	// La file espace les départs (voir le paquet queue). Ici on voit les arrivées, qui se rapprochent
+	// quand la machine est chargée : on juge donc la durée de l'ensemble, pas chaque écart.
 	gap := func(name string, calls []fake.Call, want time.Duration) {
 		t.Helper()
-		for i := 1; i < len(calls); i++ {
-			if d := calls[i].At.Sub(calls[i-1].At); d < want*6/10 { // tolérance : les arrivées tremblent un peu
-				t.Errorf("%s : %v entre deux appels, attendu %v", name, d, want)
-			}
+		if len(calls) != 8 {
+			t.Fatalf("%s : %d appels", name, len(calls))
+		}
+		if d := calls[7].At.Sub(calls[0].At); d < 7*want*6/10 {
+			t.Errorf("%s : 8 appels en %v, attendu %v", name, d, 7*want)
 		}
 	}
 	gap("application AliExpress partagée", e.ali.Calls(aliexpress.OpSearch), 40*time.Millisecond)

@@ -37,10 +37,10 @@ func TestSignVectors(t *testing.T) {
 
 func TestAllowlistAndReserved(t *testing.T) {
 	m := module("http://x")
-	if len(allowed) != 6 {
-		t.Error("six méthodes attendues")
+	if len(allowed) != 7 {
+		t.Error("sept méthodes attendues")
 	}
-	for _, op := range []string{"aliexpress.ds.image.searchV2", "aliexpress.ds.image.search", "aliexpress.trade.buy.placeorder", ""} {
+	for _, op := range []string{"aliexpress.ds.image.search", "aliexpress.trade.buy.placeorder", ""} {
 		if _, ok := m.Lookup(op); ok {
 			t.Error("autorisée : " + op)
 		}
@@ -232,6 +232,21 @@ func TestCacheable(t *testing.T) {
 		if m.Cacheable(supplier.Request{Op: OpFreight}, supplier.Reply{Body: []byte(body)}) != want {
 			t.Error(body)
 		}
+	}
+	for body, want := range map[string]bool{
+		`{"aliexpress_ds_text_search_response":{"code":"00","data":{"products":[{"itemId":1}]}}}`: true,
+		`{"aliexpress_ds_text_search_response":{"code":"15","msg":"x"}}`:                          false,
+	} {
+		if m.Cacheable(supplier.Request{Op: OpSearch}, supplier.Reply{Body: []byte(body)}) != want {
+			t.Error(body)
+		}
+	}
+}
+
+// La recherche par image sert à trouver un remplaçant : elle passe après tout le reste.
+func TestImageSearchAllowed(t *testing.T) {
+	if s, ok := module("http://x").Lookup("aliexpress.ds.image.searchV2"); !ok || s.Class != supplier.Search || s.TTL == 0 {
+		t.Errorf("%+v %v", s, ok)
 	}
 }
 

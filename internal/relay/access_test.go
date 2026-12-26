@@ -232,7 +232,7 @@ func TestForbiddenAndIsolation(t *testing.T) {
 	a, b := e.shop("AA", acc, cja), e.shop("BB", acc, cja)
 	calls := e.ali.N("") + e.cjs.N("")
 	for _, in := range []Input{
-		aeRead("aliexpress.ds.image.searchV2", nil), aeRead("aliexpress.solution.order.get", nil), aeRead("", nil),
+		aeRead("aliexpress.ds.category.get", nil), aeRead("aliexpress.solution.order.get", nil), aeRead("", nil),
 	} {
 		e.refuse("forbidden_operation")(e.call(a, "aliexpress", in))
 	}
