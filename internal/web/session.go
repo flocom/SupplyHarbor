@@ -1,20 +1,20 @@
 package web
 
 import (
-	"crypto/rand"
+	"context"
 	"crypto/subtle"
 	"encoding/base64"
-	"errors"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/netip"
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
 
+	"github.com/flocom/supplyharbor/internal/cloudflare"
 	"github.com/flocom/supplyharbor/internal/store"
 	"github.com/flocom/supplyharbor/internal/vault"
 )
@@ -22,7 +22,8 @@ import (
 const (
 	cookieName = "sh_session"
 	scopeCode  = "code"  // code d'installation accepté
-	scopeAdmin = "admin" // administrateur connecté
+	scopeAdmin = "admin" // administrateur connecté par l'ancien mot de passe
+	scopeCloud = "cf:"   // suivi d'une empreinte : administrateur reconnu par Cloudflare
 
 	adminIdle = 12 * time.Hour
 	adminMax  = 7 * 24 * time.Hour
@@ -31,7 +32,14 @@ const (
 
 type session struct {
 	token, hash, csrf, scope string
+	email                    string // donné par Cloudflare, pour cette demande seulement
 }
+
+func (x *session) admin() bool {
+	return x != nil && (x.scope == scopeAdmin || strings.HasPrefix(x.scope, scopeCloud))
+}
+
+type sessionKey struct{}
 
 func secure(r *http.Request) bool {
 	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
@@ -39,6 +47,9 @@ func secure(r *http.Request) bool {
 
 // session reconnaît la session d'une demande (nil : aucune).
 func (s *Server) session(r *http.Request) *session {
+	if x, ok := r.Context().Value(sessionKey{}).(*session); ok {
+		return x
+	}
 	c, err := r.Cookie(cookieName)
 	if err != nil || c.Value == "" {
 		return nil
@@ -64,17 +75,19 @@ func (s *Server) session(r *http.Request) *session {
 }
 
 // open crée une session neuve et remplace celle du navigateur.
-func (s *Server) open(w http.ResponseWriter, r *http.Request, scope string) error {
+func (s *Server) open(w http.ResponseWriter, r *http.Request, scope string) (*session, error) {
 	if old := s.session(r); old != nil {
 		_, _ = s.DB.Exec("DELETE FROM sessions WHERE hash = ?", old.hash)
 	}
-	token, now := vault.Token(32), s.Now().Unix()
-	if _, err := s.DB.Exec("INSERT INTO sessions(hash, csrf, scope, created_at, seen_at) VALUES(?,?,?,?,?)", vault.Hash(token), vault.Token(24), scope, now, now); err != nil {
-		return err
+	now := s.Now().Unix()
+	x := &session{token: vault.Token(32), csrf: vault.Token(24), scope: scope}
+	x.hash = vault.Hash(x.token)
+	if _, err := s.DB.Exec("INSERT INTO sessions(hash, csrf, scope, created_at, seen_at) VALUES(?,?,?,?,?)", x.hash, x.csrf, scope, now, now); err != nil {
+		return nil, err
 	}
 	// SameSite=Lax : le retour d'AliExpress est une simple navigation, le témoin y est envoyé.
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: token, Path: "/", HttpOnly: true, Secure: secure(r), SameSite: http.SameSiteLaxMode, MaxAge: int(adminMax / time.Second)})
-	return nil
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: x.token, Path: "/", HttpOnly: true, Secure: secure(r), SameSite: http.SameSiteLaxMode, MaxAge: int(adminMax / time.Second)})
+	return x, nil
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
@@ -98,11 +111,17 @@ func sameSite(r *http.Request) bool {
 // protect exige une session du niveau demandé et, pour toute écriture, le jeton anti-CSRF.
 func (s *Server) protect(scope string, denied, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		x := s.session(r)
-		if x == nil || x.scope != scope {
+		var x *session
+		if scope == scopeAdmin {
+			x = s.identify(w, r)
+		} else if y := s.session(r); y != nil && y.scope == scope {
+			x = y
+		}
+		if x == nil {
 			denied(w, r)
 			return
 		}
+		r = r.WithContext(context.WithValue(r.Context(), sessionKey{}, x))
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			r.Body = http.MaxBytesReader(w, r.Body, maxForm)
 			if !sameSite(r) || !equal(x.csrf, r.PostFormValue("csrf")) {
@@ -114,36 +133,42 @@ func (s *Server) protect(scope string, denied, next http.HandlerFunc) http.Handl
 	}
 }
 
-// --- Mot de passe ---
+// Access est l'application Cloudflare qui garde l'administration (faux : pas encore reliée).
+func (s *Server) Access() (a cloudflare.Access, ok bool) { return readAccess(s.DB, keyAccess) }
 
-const (
-	argonMemory = 19 * 1024 // Kio
-	argonTime   = 2
-	minPassword = 12
-)
-
-// SetPassword enregistre le mot de passe administrateur et ferme toutes les sessions.
-func (s *Server) SetPassword(pw string) error {
-	if utf8.RuneCountInString(pw) < minPassword {
-		return fmt.Errorf("choisissez un mot de passe d'au moins %d caractères", minPassword)
-	}
-	if len(pw) > 200 {
-		return errors.New("mot de passe trop long : 200 caractères au plus")
-	}
-	salt := make([]byte, 16)
-	if _, err := rand.Read(salt); err != nil {
-		return err
-	}
-	s.hashing <- struct{}{}
-	key := argon2.IDKey([]byte(pw), salt, argonTime, argonMemory, 1, 32)
-	<-s.hashing
-	b := base64.RawStdEncoding
-	if err := store.SetSetting(s.DB, KeyPassword, fmt.Sprintf("$argon2id$v=19$m=%d,t=%d,p=1$%s$%s", argonMemory, argonTime, b.EncodeToString(salt), b.EncodeToString(key))); err != nil {
-		return err
-	}
-	_, err := s.DB.Exec("DELETE FROM sessions")
-	return err
+func readAccess(q store.Q, key string) (a cloudflare.Access, ok bool) {
+	raw := store.Setting(q, key)
+	return a, raw != "" && json.Unmarshal([]byte(raw), &a) == nil && a.Team != "" && a.AUD != ""
 }
+
+// identify reconnaît l'administrateur. Une fois Cloudflare relié, chaque demande doit porter sa
+// signature : le témoin du navigateur ne suffit plus, il ne sert qu'aux formulaires et à AliExpress.
+func (s *Server) identify(w http.ResponseWriter, r *http.Request) *session {
+	x := s.session(r)
+	a, ok := s.Access()
+	if !ok {
+		if store.Setting(s.DB, keyAccess) == "" && x != nil && x.scope == scopeAdmin {
+			return x
+		}
+		return nil
+	}
+	email, err := s.Gate.Check(r.Context(), a, r.Header.Get("Cf-Access-Jwt-Assertion"))
+	if err != nil {
+		s.Log.Warn("administration refusée", "raison", err.Error())
+		return nil
+	}
+	scope := scopeCloud + vault.Hash(a.AUD+"|"+email)
+	if x == nil || x.scope != scope {
+		if x, err = s.open(w, r, scope); err != nil {
+			s.Log.Error("session", "erreur", err.Error())
+			return nil
+		}
+	}
+	x.email = email
+	return x
+}
+
+// --- Ancien mot de passe (relais installés avant la 1.3.0), jusqu'au passage à Cloudflare ---
 
 // CheckPassword compare en temps constant.
 func (s *Server) CheckPassword(pw string) bool {

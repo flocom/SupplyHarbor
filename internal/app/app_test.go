@@ -26,13 +26,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flocom/supplyharbor/internal/cloudflare"
+	"github.com/flocom/supplyharbor/internal/fake"
 	"github.com/flocom/supplyharbor/internal/store"
 	"github.com/flocom/supplyharbor/internal/web"
 )
 
 const (
 	apiToken = "jeton-api-cloudflare-tres-secret-42"
-	password = "un mot de passe assez long"
+	email    = "moi@exemple.fr"
 	quick    = "https://petit-test-rapide.trycloudflare.com"
 )
 
@@ -65,11 +67,13 @@ type world struct {
 	writes []string          // écritures reçues par l'API
 	routes map[string]bool   // noms servis par le faux réseau Cloudflare
 	target string            // adresse du relais
+	acc    *fake.Access
+	apps   map[string]string // nom protégé par Access → AUD
 	n      int
 }
 
 func newWorld(t *testing.T) *world {
-	w := &world{t: t, log: &logs{}, dns: map[string]string{}, routes: map[string]bool{}}
+	w := &world{t: t, log: &logs{}, dns: map[string]string{}, routes: map[string]bool{}, acc: fake.NewAccess(), apps: map[string]string{}}
 	api := httptest.NewServer(http.HandlerFunc(w.api))
 	doh := httptest.NewServer(http.HandlerFunc(w.resolver))
 	cert, pool := certificate(t)
@@ -89,6 +93,7 @@ func newWorld(t *testing.T) *world {
 	o := Defaults()
 	o.Dir, o.Listen, o.SetupListen, o.Cloudflared, o.Out = filepath.Join(dir, "data"), "127.0.0.1:0", "127.0.0.1:0", script, w.log
 	o.Cloudflare, o.DoH, o.RootCAs = api.URL, []string{doh.URL}, pool
+	o.AccessKeys = w.acc.URL
 	o.AliExpress, o.CJ, o.Telegram = refused, refused, refused
 	o.CloseDelay, o.VerifyFor, o.VerifyEvery, o.URLWait = 30*time.Millisecond, 400*time.Millisecond, 20*time.Millisecond, 300*time.Millisecond
 	o.DrainFor = 2 * time.Second
@@ -98,7 +103,7 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	w.o = o
-	t.Cleanup(func() { api.Close(); doh.Close(); edge.Close() })
+	t.Cleanup(func() { api.Close(); doh.Close(); edge.Close(); w.acc.Close() })
 	return w
 }
 
@@ -133,6 +138,7 @@ func (w *world) api(rw http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name, Content string
 		Config        struct{ Ingress []struct{ Hostname string } }
+		Destinations  []struct{ URI string }
 	}
 	_ = json.NewDecoder(r.Body).Decode(&in)
 	if r.Method != "GET" {
@@ -162,6 +168,16 @@ func (w *world) api(rw http.ResponseWriter, r *http.Request) {
 			}
 		}
 		reply(map[string]any{})
+	case strings.HasSuffix(p, "/access/organizations"):
+		reply(map[string]any{"auth_domain": fake.Team})
+	case strings.HasSuffix(p, "/access/identity_providers"):
+		reply([]any{map[string]any{"id": "i1"}})
+	case strings.HasSuffix(p, "/access/apps") && r.Method == "GET":
+		reply([]any{})
+	case strings.HasSuffix(p, "/access/apps") && r.Method == "POST":
+		host := strings.TrimSuffix(in.Destinations[0].URI, "/admin")
+		w.apps[host] = fmt.Sprintf("%064x", len(w.apps)+1)
+		reply(map[string]any{"aud": w.apps[host]})
 	default:
 		w.t.Errorf("appel inattendu : %s %s", r.Method, p)
 		rw.WriteHeader(404)
@@ -186,9 +202,14 @@ func (w *world) edge(rw http.ResponseWriter, r *http.Request) {
 		ok = w.routes[h]
 		r.Host = h
 	}
+	aud := w.apps[r.Host]
 	w.mu.Unlock()
 	if !ok {
 		rw.WriteHeader(530)
+		return
+	}
+	if aud != "" && strings.HasPrefix(r.URL.Path, "/admin") {
+		http.Redirect(rw, r, "https://"+fake.Team+"/cdn-cgi/access/login/"+r.Host+"?kid="+aud, http.StatusFound)
 		return
 	}
 	req, _ := http.NewRequest(r.Method, "http://"+target+r.URL.RequestURI(), r.Body)
@@ -271,6 +292,15 @@ type browser struct {
 	addr string
 	host string
 	csrf string
+	mail string // reconnu par Cloudflare sur /admin
+	w    *world
+}
+
+// admin ouvre un navigateur dont Cloudflare a reconnu le propriétaire.
+func (r *running) admin(host string) *browser {
+	b := open(r.w.t, r.main.Addr().String(), host)
+	b.mail, b.w = email, r.w
+	return b
 }
 
 func open(t *testing.T, addr, host string) *browser {
@@ -293,6 +323,12 @@ func (b *browser) do(method, path string, form url.Values) (int, string) {
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		}
 		req.Host = b.host
+		if b.mail != "" && strings.HasPrefix(path, "/admin") {
+			b.w.mu.Lock()
+			aud := b.w.apps[b.host]
+			b.w.mu.Unlock()
+			req.Header.Set("Cf-Access-Jwt-Assertion", b.w.acc.Sign(aud, b.mail, nil))
+		}
 		res, err := b.c.Do(req)
 		if err != nil {
 			b.t.Fatal(err)
@@ -337,14 +373,12 @@ func (r *running) wizard() *browser {
 	return open(r.w.t, r.temp.addr, strings.TrimPrefix(quick, "https://"))
 }
 
-// account va jusqu'au choix de l'adresse.
-func (r *running) account(n int) *browser {
+// address va jusqu'au choix de l'adresse.
+func (r *running) address(n int) *browser {
 	t := r.w.t
 	t.Helper()
 	b := r.wizard()
 	st, tx := b.post("/installation/code", "code", r.w.code(n))
-	want(t, st, tx, 200, "Compte administrateur")
-	st, tx = b.post("/installation/compte", "motdepasse", password, "confirmation", password)
 	want(t, st, tx, 200, "Automatique")
 	return b
 }
@@ -353,11 +387,11 @@ func (r *running) installAuto(b *browser) {
 	t := r.w.t
 	t.Helper()
 	st, tx := b.post("/installation/domaines", "jeton", apiToken)
-	want(t, st, tx, 200, "exemple.fr", `value="supply"`)
-	st, tx = b.post("/installation/creer", "domaine", "z1", "sous_domaine", "supply")
+	want(t, st, tx, 200, "exemple.fr", `value="supply"`, "Votre e-mail")
+	st, tx = b.post("/installation/creer", "domaine", "z1", "sous_domaine", "supply", "email", email)
 	want(t, st, tx, 200, "https://supply.exemple.fr", "Vérifier et enregistrer")
 	st, tx = b.post("/installation/verifier")
-	want(t, st, tx, 200, "https://supply.exemple.fr/admin/connexion")
+	want(t, st, tx, 200, "https://supply.exemple.fr/admin", "Cloudflare")
 }
 
 // scan cherche des textes dans tous les fichiers de /data et dans les journaux.
@@ -397,17 +431,14 @@ func TestPremierDemarrage(t *testing.T) {
 	if strings.Contains(tx, "csrf") || strings.Contains(tx, "/admin/comptes") {
 		t.Fatal("la page du code montre autre chose que le code")
 	}
-	for _, p := range []string{"/admin", "/admin/connexion", "/admin/oubli", "/v1/status", "/oauth/callback", "/webhooks/cj/abcdefghij", "/healthz", web.ProofPath} {
+	for _, p := range []string{"/admin", "/admin/connexion", "/acces", "/v1/status", "/oauth/callback", "/webhooks/cj/abcdefghij", "/healthz", web.ProofPath} {
 		if st, _ := b.get(p); st != 404 {
 			t.Errorf("%s répond %d sur l'accès temporaire", p, st)
 		}
 	}
-	for _, p := range []string{"compte", "domaines", "creer", "existant", "confirmer", "verifier", "annuler"} {
-		st, tx := b.post("/installation/"+p, "motdepasse", password, "confirmation", password)
+	for _, p := range []string{"domaines", "creer", "existant", "confirmer", "proteger", "manuel", "verifier", "annuler"} {
+		st, tx := b.post("/installation/"+p, "jeton", apiToken)
 		want(t, st, tx, 200, "Code d'installation")
-	}
-	if store.Setting(r.db, web.KeyPassword) != "" {
-		t.Fatal("mot de passe créé sans code")
 	}
 	// Par SSH, l'assistant répond aussi sur l'écouteur principal ; un autre nom n'obtient rien.
 	st, tx = open(t, r.main.Addr().String(), "localhost:8787").get("/")
@@ -416,11 +447,7 @@ func TestPremierDemarrage(t *testing.T) {
 		t.Fatalf("nom inconnu : %d", st)
 	}
 	st, tx = b.post("/installation/code", "code", " "+strings.ToLower(strings.ReplaceAll(code, "-", " ")))
-	want(t, st, tx, 200, "Compte administrateur")
-	st, tx = b.post("/installation/compte", "motdepasse", "court", "confirmation", "court")
-	want(t, st, tx, 400, "au moins 12")
-	st, tx = b.post("/installation/domaines", "jeton", apiToken) // Pas d'adresse avant le compte.
-	want(t, st, tx, 200, "Compte administrateur")
+	want(t, st, tx, 200, "Automatique")
 }
 
 func TestCodeFauxEpuiseReutilise(t *testing.T) {
@@ -442,7 +469,7 @@ func TestCodeFauxEpuiseReutilise(t *testing.T) {
 		t.Fatal("l'ancien code marche encore")
 	}
 	st, tx = b.post("/installation/code", "code", second)
-	want(t, st, tx, 200, "Compte administrateur")
+	want(t, st, tx, 200, "Automatique")
 	st, tx = r.wizard().post("/installation/code", "code", second)
 	want(t, st, tx, 403, "déjà servi")
 }
@@ -450,7 +477,7 @@ func TestCodeFauxEpuiseReutilise(t *testing.T) {
 func TestInstallationAutomatique(t *testing.T) {
 	w := newWorld(t)
 	r := w.start()
-	b := r.account(1)
+	b := r.address(1)
 	st, tx := b.post("/installation/domaines", "jeton", "un-autre-jeton-invalide")
 	want(t, st, tx, 400, "Cloudflare Tunnel")
 	r.installAuto(b)
@@ -465,8 +492,8 @@ func TestInstallationAutomatique(t *testing.T) {
 		t.Fatalf("DNS : %q", cname)
 	}
 	main := r.main.Addr().String()
-	if st, _ := open(t, main, "supply.exemple.fr").get("/admin/connexion"); st != 200 {
-		t.Fatalf("connexion : %d", st)
+	if st, _ := open(t, main, "supply.exemple.fr").get("/admin"); st != 403 {
+		t.Fatalf("administration ouverte sans Cloudflare : %d", st)
 	}
 	for _, h := range []string{"ailleurs.fr", "localhost:8787", strings.TrimPrefix(quick, "https://")} {
 		if st, _ := open(t, main, h).get("/admin/connexion"); st != 421 {
@@ -476,13 +503,11 @@ func TestInstallationAutomatique(t *testing.T) {
 	if st, _ := open(t, main, "127.0.0.1:8787").get("/healthz"); st != 200 {
 		t.Fatal("le contrôle de santé local est refusé")
 	}
-	// L'administration s'ouvre avec le mot de passe choisi.
-	adm := open(t, main, "supply.exemple.fr")
-	st, tx = adm.post("/admin/connexion", "password", password)
+	st, tx = r.admin("supply.exemple.fr").get("/admin")
 	want(t, st, tx, 200, "Accueil")
 
 	r.stop()
-	w.scan(apiToken, "jeton-tunnel-secret-1", password)
+	w.scan(apiToken, "jeton-tunnel-secret-1", email)
 	encadres := strings.Count(w.log.String(), "INSTALLATION DE SUPPLYHARBOR")
 	r = w.start() // Après l'installation : plus jamais d'accès temporaire, et le tunnel repart seul.
 	eventually(t, "retour du tunnel définitif", func() bool { return r.TunnelState() == "connecté" })
@@ -503,14 +528,14 @@ func TestDNSDejaPris(t *testing.T) {
 	w := newWorld(t)
 	w.dns["supply.exemple.fr"] = "mon-site.exemple.net"
 	r := w.start()
-	b := r.account(1)
+	b := r.address(1)
 	b.post("/installation/domaines", "jeton", apiToken)
-	st, tx := b.post("/installation/creer", "domaine", "z1", "sous_domaine", "supply")
+	st, tx := b.post("/installation/creer", "domaine", "z1", "sous_domaine", "supply", "email", email)
 	want(t, st, tx, 409, "déjà utilisé", "exemple.fr")
 	if len(w.writes) > 0 || w.dns["supply.exemple.fr"] != "mon-site.exemple.net" {
 		t.Fatalf("écritures chez Cloudflare : %v", w.writes)
 	}
-	st, tx = b.post("/installation/creer", "domaine", "z1", "sous_domaine", "relais") // Le jeton sert encore.
+	st, tx = b.post("/installation/creer", "domaine", "z1", "sous_domaine", "relais", "email", email) // Le jeton sert encore.
 	want(t, st, tx, 200, "https://relais.exemple.fr")
 	w.scan(apiToken)
 }
@@ -518,7 +543,7 @@ func TestDNSDejaPris(t *testing.T) {
 func TestTunnelExistant(t *testing.T) {
 	w := newWorld(t)
 	r := w.start()
-	b := r.account(1)
+	b := r.address(1)
 	main := r.main.Addr().String()
 	if st, _ := open(t, main, "supply.exemple.fr").get("/"); st != 421 {
 		t.Fatal("domaine détecté sans l'avoir demandé")
@@ -539,6 +564,9 @@ func TestTunnelExistant(t *testing.T) {
 		t.Fatal("domaine non détecté accepté")
 	}
 	st, tx = b.post("/installation/confirmer", "domaine", "supply.exemple.fr")
+	want(t, st, tx, 200, "À la main", "supply.exemple.fr")
+	aud := strings.Repeat("ab", 32)
+	st, tx = b.post("/installation/manuel", "equipe", "equipe-essai", "aud", aud)
 	want(t, st, tx, 200, "Vérifier et enregistrer")
 	st, tx = b.post("/installation/verifier") // Le nom n'est pas encore connu d'Internet.
 	want(t, st, tx, 502, "pas encore connu")
@@ -548,6 +576,20 @@ func TestTunnelExistant(t *testing.T) {
 	w.mu.Lock()
 	w.routes["supply.exemple.fr"] = true
 	w.mu.Unlock()
+	st, tx = b.post("/installation/verifier") // /admin est ouvert à tous : refusé.
+	want(t, st, tx, 502, "ne protège pas encore")
+	protect := func(id string) {
+		w.mu.Lock()
+		w.apps["supply.exemple.fr"] = id
+		w.mu.Unlock()
+	}
+	protect(strings.Repeat("cd", 32))
+	st, tx = b.post("/installation/verifier")
+	want(t, st, tx, 502, "autre application Access")
+	if r.web.Installed() {
+		t.Fatal("installé sans protection")
+	}
+	protect(aud)
 	st, tx = b.post("/installation/verifier")
 	want(t, st, tx, 200, "C&#39;est prêt")
 	if r.TunnelState() != "externe" || strings.Contains(w.launches(), "tunnel jeton") {
@@ -563,7 +605,7 @@ func TestVerificationRefuseUnAutreService(t *testing.T) {
 	w.mu.Lock()
 	w.routes["supply.exemple.fr"], w.target = true, strings.TrimPrefix(other.URL, "http://")
 	w.mu.Unlock()
-	if err := r.Verify(context.Background(), "https://supply.exemple.fr"); err == nil || !strings.Contains(err.Error(), "autre service") {
+	if err := r.Verify(context.Background(), "https://supply.exemple.fr", cloudflare.Access{Team: fake.Team, AUD: "x"}); err == nil || !strings.Contains(err.Error(), "autre service") {
 		t.Fatal(err)
 	}
 }
@@ -571,7 +613,7 @@ func TestVerificationRefuseUnAutreService(t *testing.T) {
 func TestRedemarragePendantAssistant(t *testing.T) {
 	w := newWorld(t)
 	r := w.start()
-	b := r.account(1)
+	b := r.address(1)
 	first := w.code(1)
 	r.stop()
 
@@ -582,9 +624,9 @@ func TestRedemarragePendantAssistant(t *testing.T) {
 	}
 	b = r.wizard()
 	st, tx := b.post("/installation/code", "code", code)
-	want(t, st, tx, 200, "Automatique") // Le compte existe déjà : on reprend à l'adresse.
+	want(t, st, tx, 200, "Automatique")
 	b.post("/installation/domaines", "jeton", apiToken)
-	st, tx = b.post("/installation/creer", "domaine", "z1", "sous_domaine", "supply")
+	st, tx = b.post("/installation/creer", "domaine", "z1", "sous_domaine", "supply", "email", email)
 	want(t, st, tx, 200, "Vérifier et enregistrer")
 	r.stop()
 
@@ -593,7 +635,7 @@ func TestRedemarragePendantAssistant(t *testing.T) {
 	st, tx = b.post("/installation/code", "code", w.code(3))
 	want(t, st, tx, 200, "Vérifier et enregistrer", "https://supply.exemple.fr")
 	st, tx = b.post("/installation/verifier")
-	want(t, st, tx, 200, "/admin/connexion")
+	want(t, st, tx, 200, "supply.exemple.fr/admin")
 	if w.n != 1 {
 		t.Fatalf("%d tunnels créés", w.n)
 	}
@@ -633,20 +675,19 @@ func TestSansAdresseTemporaire(t *testing.T) {
 	}
 	b := open(t, r.main.Addr().String(), "localhost:8787")
 	st, tx := b.post("/installation/code", "code", code)
-	want(t, st, tx, 200, "Compte administrateur")
+	want(t, st, tx, 200, "Automatique")
 }
 
 func TestChangementAdresse(t *testing.T) {
 	w := newWorld(t)
 	r := w.start()
-	r.installAuto(r.account(1))
+	r.installAuto(r.address(1))
 	main := r.main.Addr().String()
-	b := open(t, main, "supply.exemple.fr")
-	b.post("/admin/connexion", "password", password)
+	b := r.admin("supply.exemple.fr")
 	st, tx := b.get("/admin/reglages/adresse")
 	want(t, st, tx, 200, "AliExpress", "code de liaison", "réenregistrés tout seuls")
 	b.post("/admin/reglages/adresse/domaines", "jeton", apiToken)
-	st, tx = b.post("/admin/reglages/adresse/creer", "domaine", "z2", "sous_domaine", "relais") // Autre compte Cloudflare : second tunnel.
+	st, tx = b.post("/admin/reglages/adresse/creer", "domaine", "z2", "sous_domaine", "relais", "email", email) // Autre compte Cloudflare : second tunnel.
 	want(t, st, tx, 200, "https://relais.autre.fr")
 	if r.web.Address() != "https://supply.exemple.fr" {
 		t.Fatal("adresse changée avant la vérification")
@@ -655,8 +696,8 @@ func TestChangementAdresse(t *testing.T) {
 		t.Fatalf("nouvelle adresse déjà active : %d", st)
 	}
 	st, tx = b.post("/admin/reglages/adresse/verifier")
-	want(t, st, tx, 200, "https://relais.autre.fr/admin/connexion", "code de liaison")
-	if st, _ := open(t, main, "relais.autre.fr").get("/admin/connexion"); st != 200 {
+	want(t, st, tx, 200, "https://relais.autre.fr/admin", "code de liaison")
+	if st, _ := r.admin("relais.autre.fr").get("/admin"); st != 200 {
 		t.Fatalf("nouvelle adresse inactive : %d", st)
 	}
 	if st, _ := b.get("/admin"); st != 421 {
@@ -676,31 +717,41 @@ func (w *world) run(in string, args ...string) (int, string) {
 	return Main(w.o, args, strings.NewReader(in), &out), out.String()
 }
 
-func TestMotDePasseOublie(t *testing.T) {
+// L'application Access a disparu : la commande donne un code, qui permet d'en créer une autre.
+func TestAccesDeSecours(t *testing.T) {
 	w := newWorld(t)
 	r := w.start()
-	r.installAuto(r.account(1))
+	r.installAuto(r.address(1))
+	lost := r.admin("supply.exemple.fr")
+	w.mu.Lock()
+	delete(w.apps, "supply.exemple.fr")
+	w.apps["autre"], w.apps["encore"] = "x", "y"
+	w.mu.Unlock()
+	if st, _ := lost.get("/admin"); st != 403 {
+		t.Fatalf("administration ouverte : %d", st)
+	}
 	n, out := w.run("", "nouveau-code")
-	if n != 0 || !strings.Contains(out, "https://supply.exemple.fr/admin/oubli") {
+	if n != 0 || !strings.Contains(out, "https://supply.exemple.fr/acces ") {
 		t.Fatal(out)
 	}
 	code := codeRe.FindString(out)
 	b := open(t, r.main.Addr().String(), "supply.exemple.fr")
-	const other = "un autre mot de passe long"
-	if st, tx := b.post("/admin/oubli", "code", code, "new_password", other, "new_password2", other); st != 200 {
-		t.Fatalf("%d %s", st, tx)
-	}
-	st, tx := open(t, b.addr, b.host).post("/admin/connexion", "password", other)
+	st, tx := b.post("/acces/code", "code", code)
+	want(t, st, tx, 200, "Automatique")
+	st, tx = b.post("/acces/proteger", "jeton", apiToken, "email", email)
+	want(t, st, tx, 200, "uniquement par Cloudflare")
+	st, tx = lost.get("/admin")
 	want(t, st, tx, 200, "Accueil")
-	if strings.Contains(w.log.String(), code) {
-		t.Fatal("code dans les journaux du service")
+	w.scan(apiToken, email, code)
+	if r.TunnelState() != "connecté" || strings.Count(w.launches(), "secret-1 ") != 1 {
+		t.Fatal("le tunnel n'aurait pas dû bouger")
 	}
 }
 
 func TestCle(t *testing.T) {
 	w := newWorld(t)
 	r := w.start()
-	r.installAuto(r.account(1))
+	r.installAuto(r.address(1))
 	r.stop()
 	path := filepath.Join(w.o.Dir, "cle-secrete.txt")
 	key, _ := os.ReadFile(path)
@@ -730,7 +781,7 @@ func TestCle(t *testing.T) {
 func TestRestauration(t *testing.T) {
 	w := newWorld(t)
 	r := w.start()
-	r.installAuto(r.account(1))
+	r.installAuto(r.address(1))
 	if err := r.relay.Backup(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -798,7 +849,7 @@ func TestCommandes(t *testing.T) {
 	if n, out := w.run("", "adresse", "https://nouveau.exemple.fr"); n != 1 || !strings.Contains(out, "installation") {
 		t.Fatal(out)
 	}
-	r.installAuto(r.account(1))
+	r.installAuto(r.address(1))
 	for _, bad := range []string{"http://nouveau.exemple.fr", "https://nouveau.exemple.fr/x", "https://127.0.0.1", "nouveau"} {
 		if n, _ := w.run("", "adresse", bad); n != 1 {
 			t.Errorf("%s acceptée", bad)
@@ -807,7 +858,7 @@ func TestCommandes(t *testing.T) {
 	if n, out := w.run("", "adresse", "https://nouveau.exemple.fr/"); n != 0 {
 		t.Fatal(out)
 	}
-	if st, _ := open(t, r.main.Addr().String(), "nouveau.exemple.fr").get("/admin/connexion"); st != 200 {
+	if st, _ := open(t, r.main.Addr().String(), "nouveau.exemple.fr").get("/acces"); st != 200 {
 		t.Fatal(st)
 	}
 	if n, _ := w.run("", "inconnue"); n != 1 {

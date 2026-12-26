@@ -14,8 +14,11 @@ type Host interface {
 	// Elle rend l'adresse « https://nom ». Le jeton d'API n'est jamais gardé. Le tunnel en service
 	// continue jusqu'à AddressConfirmed.
 	CreateTunnel(ctx context.Context, token string, z cloudflare.Zone, host string) (address string, err error)
-	// Verify vérifie depuis Internet que l'adresse mène à ce relais.
-	Verify(ctx context.Context, address string) error
+	// Protect met /admin de cette adresse derrière Cloudflare Access, pour cet e-mail. Le jeton d'API
+	// n'est jamais gardé.
+	Protect(ctx context.Context, token string, z cloudflare.Zone, host, email string) (cloudflare.Access, error)
+	// Verify vérifie depuis Internet que l'adresse mène à ce relais, et que access garde /admin.
+	Verify(ctx context.Context, address string, access cloudflare.Access) error
 	// AddressConfirmed est appelée une fois l'adresse vérifiée et enregistrée : le nouveau tunnel
 	// remplace l'ancien. external : l'adresse passe par un tunnel que le relais ne gère pas.
 	AddressConfirmed(address string, external bool)

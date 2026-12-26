@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/flocom/supplyharbor/internal/cloudflare"
 	"github.com/flocom/supplyharbor/internal/relay"
 	"github.com/flocom/supplyharbor/internal/store"
 	"github.com/flocom/supplyharbor/internal/supplier"
@@ -31,8 +32,13 @@ import (
 const (
 	KeyAddress   = "adresse"    // adresse publique, « https://nom », sans barre finale
 	KeyInstalled = "installe"   // date de fin d'installation
-	KeyPassword  = "admin_hash" // argon2id
+	KeyPassword  = "admin_hash" // ancien mot de passe, effacé au passage à Cloudflare
 	KeyPending   = "adresse_en_attente"
+
+	keyAccess        = "acces" // application Cloudflare Access, voir Server.Access
+	keyAccessPending = "acces_en_attente"
+
+	staticPath = "/static/" // hors de /admin : lisible avant la connexion
 )
 
 //go:embed ui
@@ -46,6 +52,7 @@ type Server struct {
 	Log   *slog.Logger
 	Now   func() time.Time
 	Host  Host
+	Gate  *cloudflare.Gate
 
 	pages   map[string]*template.Template
 	limits  *limiter      // par adresse
@@ -60,6 +67,9 @@ type Server struct {
 func New(s *Server) (*Server, error) {
 	if s.Now == nil {
 		s.Now = time.Now
+	}
+	if s.Gate == nil {
+		s.Gate = &cloudflare.Gate{}
 	}
 	s.hashing = make(chan struct{}, 1)
 	s.flashes = map[string]string{}
@@ -127,6 +137,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	s.static(mux)
 	s.adminRoutes(mux)
+	s.rescueRoutes(mux)
 	setup := s.SetupHandler()
 
 	return s.safe(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -220,7 +231,7 @@ func (s *Server) proof(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) static(mux *http.ServeMux) {
-	mux.HandleFunc("GET /admin/static/{name}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+staticPath+"{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
 		types := map[string]string{".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}
 		t := types[path.Ext(name)]
@@ -242,6 +253,7 @@ type View struct {
 	Title string
 	Nav   string // rubrique active de l'administration ('' : page seule)
 	CSRF  string
+	Who   string // e-mail de l'administrateur, donné par Cloudflare
 	Flash string
 	Error string
 	Data  any
@@ -297,7 +309,7 @@ func (s *Server) funcs() template.FuncMap {
 // render écrit une page. Chaque fichier ui/<page>.html définit le bloc « content ».
 func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page string, v View) {
 	if ses := s.session(r); ses != nil {
-		v.CSRF = ses.csrf
+		v.CSRF, v.Who = ses.csrf, ses.email
 		if v.Flash == "" {
 			v.Flash = s.takeFlash(ses.hash)
 		}
@@ -356,7 +368,7 @@ func (s *Server) webhookCJ(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
 	ses := s.session(r)
-	if ses == nil || ses.scope != scopeAdmin {
+	if !ses.admin() {
 		s.message(w, r, http.StatusForbidden, "Connexion AliExpress", "Connectez-vous à l'administration dans ce navigateur, puis relancez la connexion du compte.")
 		return
 	}

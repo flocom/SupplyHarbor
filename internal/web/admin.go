@@ -17,18 +17,13 @@ import (
 const KeySaved = "cle_telechargee"
 
 func (s *Server) adminRoutes(mux *http.ServeMux) {
-	login := func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/admin/connexion", http.StatusSeeOther)
-	}
-	on := func(pattern string, h http.HandlerFunc) { mux.HandleFunc(pattern, s.protect(scopeAdmin, login, h)) }
+	on := func(pattern string, h http.HandlerFunc) { mux.HandleFunc(pattern, s.protect(scopeAdmin, s.denied, h)) }
 
 	mux.HandleFunc("GET /admin/connexion", s.loginPage)
 	mux.HandleFunc("POST /admin/connexion", s.login)
-	mux.HandleFunc("GET /admin/oubli", s.forgotPage)
-	mux.HandleFunc("POST /admin/oubli", s.forgot)
 	on("POST /admin/deconnexion", func(w http.ResponseWriter, r *http.Request) {
 		s.logout(w, r)
-		login(w, r)
+		http.Redirect(w, r, "/admin/connexion", http.StatusSeeOther)
 	})
 	on("/admin/", func(w http.ResponseWriter, r *http.Request) {
 		s.message(w, r, http.StatusNotFound, "Page introuvable", "Cette page n'existe pas.")
@@ -196,8 +191,22 @@ func (s *Server) mayTry(r *http.Request) bool {
 
 const tooMany = "Trop d'essais. Attendez 15 minutes, puis recommencez."
 
+// denied répond à qui n'est pas reconnu.
+func (s *Server) denied(w http.ResponseWriter, r *http.Request) {
+	if s.legacy() {
+		http.Redirect(w, r, "/admin/connexion", http.StatusSeeOther)
+		return
+	}
+	s.render(w, r, http.StatusForbidden, "refus", View{Title: "Connexion par Cloudflare"})
+}
+
+// legacy : relais installé avant la 1.3.0, encore ouvert par un mot de passe.
+func (s *Server) legacy() bool {
+	return store.Setting(s.DB, keyAccess) == "" && store.Setting(s.DB, KeyPassword) != ""
+}
+
 func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
-	if x := s.session(r); x != nil && x.scope == scopeAdmin {
+	if !s.legacy() || s.identify(w, r) != nil {
 		http.Redirect(w, r, "/admin", http.StatusSeeOther)
 		return
 	}
@@ -208,6 +217,10 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxForm)
 	fail := func(status int, text string) {
 		s.render(w, r, status, "connexion", View{Title: "Connexion", Error: text})
+	}
+	if !s.legacy() {
+		http.Redirect(w, r, "/admin", http.StatusSeeOther)
+		return
 	}
 	if !sameSite(r) {
 		fail(http.StatusForbidden, "Demande refusée : ouvrez cette page directement.")
@@ -223,77 +236,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.limits.reset("mdp:" + client(r))
-	if err := s.open(w, r, scopeAdmin); err != nil {
+	if _, err := s.open(w, r, scopeAdmin); err != nil {
 		s.broken(w, r, err)
 		return
 	}
 	http.Redirect(w, r, "/admin", http.StatusSeeOther)
-}
-
-func (s *Server) forgotPage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, http.StatusOK, "oubli", View{Title: "Mot de passe oublié"})
-}
-
-func (s *Server) forgot(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxForm)
-	fail := func(status int, text string) {
-		s.render(w, r, status, "oubli", View{Title: "Mot de passe oublié", Error: text})
-	}
-	if !sameSite(r) {
-		fail(http.StatusForbidden, "Demande refusée : ouvrez cette page directement.")
-		return
-	}
-	pw, err := newPassword(r) // Avant le code : une faute de frappe ne doit pas le consommer.
-	if err != nil {
-		fail(http.StatusBadRequest, sentence(err.Error()))
-		return
-	}
-	if !s.mayTry(r) {
-		fail(http.StatusTooManyRequests, tooMany)
-		return
-	}
-	res, err := s.useCode(CodePassword, r.PostFormValue("code"))
-	if err != nil {
-		s.broken(w, r, err)
-		return
-	}
-	switch res {
-	case codeOK:
-	case codeWrong:
-		fail(http.StatusUnauthorized, "Code incorrect.")
-		return
-	case codeExhausted:
-		fail(http.StatusUnauthorized, "Code incorrect. Après 5 essais, il est annulé : demandez-en un nouveau avec la commande.")
-		return
-	default:
-		fail(http.StatusUnauthorized, "Aucun code valable. Lancez la commande pour en obtenir un nouveau.")
-		return
-	}
-	if err := s.SetPassword(pw); err != nil {
-		s.broken(w, r, err)
-		return
-	}
-	s.limits.reset("mdp:" + client(r))
-	if err := s.open(w, r, scopeAdmin); err != nil {
-		s.broken(w, r, err)
-		return
-	}
-	http.Redirect(w, r, "/admin", http.StatusSeeOther)
-}
-
-// newPassword lit un nouveau mot de passe saisi deux fois.
-func newPassword(r *http.Request) (string, error) {
-	pw := r.PostFormValue("new_password")
-	if len([]rune(pw)) < minPassword {
-		return "", errors.New("choisissez un mot de passe d'au moins " + strconv.Itoa(minPassword) + " caractères")
-	}
-	if len(pw) > 200 {
-		return "", errors.New("mot de passe trop long")
-	}
-	if pw != r.PostFormValue("new_password2") {
-		return "", errors.New("les deux mots de passe sont différents")
-	}
-	return pw, nil
 }
 
 // --- Accueil ---
@@ -307,10 +254,11 @@ type homeData struct {
 	Tunnel   label
 	Address  string
 	KeySaved bool
+	Legacy   bool
 }
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
-	d := homeData{Stopped: s.Relay.Stopped(), Address: s.Address(), KeySaved: store.Setting(s.DB, KeySaved) != ""}
+	d := homeData{Stopped: s.Relay.Stopped(), Address: s.Address(), KeySaved: store.Setting(s.DB, KeySaved) != "", Legacy: s.legacy()}
 	var err error
 	if d.Counts, err = s.Relay.Counts(); err != nil {
 		s.broken(w, r, err)
@@ -354,18 +302,19 @@ func (s *Server) stopAll(r *http.Request, _ int64) (string, string, error) {
 const KeyManualUpdate = "maj_manuelle"
 
 type settingData struct {
-	Address   string
-	Tunnel    string
-	Chat      string
-	Telegram  bool
-	Zone      string
-	Zones     []string
-	KeySaved  bool
-	KeyAt     int64
-	Backups   []string
-	Version   string
-	Manual    bool // mises à jour automatiques coupées
-	MinLength int
+	Address  string
+	Tunnel   string
+	Chat     string
+	Telegram bool
+	Zone     string
+	Zones    []string
+	KeySaved bool
+	KeyAt    int64
+	Backups  []string
+	Version  string
+	Manual   bool   // mises à jour automatiques coupées
+	Team     string // équipe Cloudflare (” : ancien mot de passe)
+	Who      string
 }
 
 func (s *Server) settingRoutes(on func(string, http.HandlerFunc)) {
@@ -407,14 +356,16 @@ func (s *Server) settingRoutes(on func(string, http.HandlerFunc)) {
 		done, err := s.Host.UpdateNow(r.Context())
 		return "", done, err
 	}))
-	on("POST /admin/reglages/motdepasse", s.changePassword)
 	on("POST /admin/reglages/cle", s.downloadKey)
 }
 
 func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	d := settingData{
-		Address: s.Address(), Tunnel: s.Host.TunnelState(), Version: s.Host.Version(), Manual: store.Setting(s.DB, KeyManualUpdate) != "", Zone: s.Relay.Zone().String(), MinLength: minPassword,
+		Address: s.Address(), Tunnel: s.Host.TunnelState(), Version: s.Host.Version(), Manual: store.Setting(s.DB, KeyManualUpdate) != "", Zone: s.Relay.Zone().String(),
 		Zones: []string{"Europe/Paris", "Europe/Brussels", "Europe/Zurich", "America/Montreal", "America/Guadeloupe", "America/Martinique", "America/Cayenne", "Indian/Reunion", "Pacific/Noumea", "Pacific/Tahiti", "Asia/Bangkok", "Etc/UTC"},
+	}
+	if a, ok := s.Access(); ok {
+		d.Team, d.Who = a.Team, s.session(r).email
 	}
 	d.Chat, d.Telegram = s.Relay.Telegram()
 	d.KeyAt, _ = strconv.ParseInt(store.Setting(s.DB, KeySaved), 10, 64)
@@ -429,53 +380,14 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	s.page(w, r, "reglages", View{Title: "Réglages", Nav: "reglages", Data: d})
 }
 
-func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
-	fail := func(text string) {
-		s.flash(r, "!"+text)
-		http.Redirect(w, r, "/admin/reglages", http.StatusSeeOther)
-	}
-	pw, err := newPassword(r)
-	if err != nil {
-		fail(sentence(err.Error()))
-		return
-	}
-	if !s.mayTry(r) {
-		fail(tooMany)
-		return
-	}
-	if !s.CheckPassword(r.PostFormValue("password")) {
-		fail("Mot de passe actuel incorrect.")
-		return
-	}
-	s.limits.reset("mdp:" + client(r))
-	if err := s.SetPassword(pw); err != nil {
-		s.broken(w, r, err)
-		return
-	}
-	if err := s.open(w, r, scopeAdmin); err != nil {
-		s.broken(w, r, err)
-		return
-	}
-	http.Redirect(w, r, "/admin", http.StatusSeeOther)
-}
-
 var errKeyTaken = errors.New("la clé a déjà été téléchargée")
 
-// downloadKey donne la clé de chiffrement, une seule fois, après une nouvelle saisie du mot de passe.
+// downloadKey donne la clé de chiffrement, une seule fois.
 func (s *Server) downloadKey(w http.ResponseWriter, r *http.Request) {
 	fail := func(text string) {
 		s.flash(r, "!"+text)
 		http.Redirect(w, r, "/admin/reglages", http.StatusSeeOther)
 	}
-	if !s.mayTry(r) {
-		fail(tooMany)
-		return
-	}
-	if !s.CheckPassword(r.PostFormValue("password")) {
-		fail("Mot de passe incorrect : la clé n'a pas été donnée.")
-		return
-	}
-	s.limits.reset("mdp:" + client(r))
 	err := s.DB.Tx(func(tx *sql.Tx) error {
 		if store.Setting(tx, KeySaved) != "" {
 			return errKeyTaken

@@ -14,7 +14,7 @@ Le relais garde les accès, respecte les limites des fournisseurs et évite les 
 - [Sauvegarder et restaurer](#sauvegarder-et-restaurer)
 - [Mettre à jour](#mettre-à-jour)
 - [En cas de panne](#en-cas-de-panne)
-- [Protéger l'administration avec Cloudflare Access](#protéger-ladministration-avec-cloudflare-access)
+- [Se connecter avec Cloudflare](#se-connecter-avec-cloudflare)
 - [Doutes et limites connues](#doutes-et-limites-connues)
 
 Le protocole est dans [docs/API.md](docs/API.md). Read this page [in English](README.md).
@@ -35,18 +35,27 @@ docker compose logs
 Les logs montrent un encadré avec une adresse temporaire et un code. Ouvrez l'adresse, saisissez le
 code, puis suivez l'assistant :
 
-1. **Créer le compte administrateur.** Un mot de passe de 12 caractères au moins.
-2. **Choisir l'adresse définitive**, par exemple `supply.mondomaine.fr`.
+1. **Choisir l'adresse définitive**, par exemple `supply.mondomaine.fr`.
    - *Automatique (conseillé)* : l'assistant donne le lien pour créer un jeton d'API Cloudflare. Il
-     crée le tunnel, la route et l'enregistrement DNS. Il n'écrase jamais un enregistrement
-     existant. Le jeton sert une fois et n'est pas gardé.
+     crée le tunnel, la route, l'enregistrement DNS et la connexion protégée. Il n'écrase jamais
+     un enregistrement ou une protection qui existe déjà. Le jeton sert une fois et n'est pas gardé.
    - *Tunnel existant* : l'assistant affiche l'adresse locale à mettre dans votre tunnel, puis
      reconnaît votre domaine à la première visite.
-3. **Vérifier.** Le relais contrôle que l'adresse répond depuis Internet, l'enregistre, puis ferme
-   l'accès temporaire.
+2. **Donner votre e-mail.** Cloudflare n'ouvrira l'administration qu'à cette adresse. Il n'y a pas de
+   mot de passe SupplyHarbor.
+3. **Vérifier.** Le relais contrôle que l'adresse répond depuis Internet et que Cloudflare garde
+   l'administration, puis ferme l'accès temporaire.
 
-Droits du jeton d'API Cloudflare : **Cloudflare Tunnel : Modifier**, **DNS : Modifier** et
-**Zone : Lire**. Ce troisième droit sert à lister vos domaines.
+Avant de commencer, ouvrez une fois **Zero Trust** dans Cloudflare et choisissez un nom d'équipe.
+L'offre gratuite suffit, mais Cloudflare peut demander un moyen de paiement.
+
+Droits du jeton d'API Cloudflare, déjà cochés par le lien :
+
+- **Cloudflare Tunnel : Modifier** ;
+- **DNS : Modifier** ;
+- **Zone : Lire**, pour lister vos domaines ;
+- **Access: Apps and Policies : Modifier** ;
+- **Access: Organizations, Identity Providers, and Groups : Lire**.
 
 L'accès temporaire se ferme à la fin de l'installation, ou au bout de 60 minutes. Pour le rouvrir
 avant la fin :
@@ -238,7 +247,7 @@ l'arrêt.
 | Problème | Solution |
 | --- | --- |
 | Voir ce qui se passe | `docker compose logs --tail 100` |
-| Mot de passe oublié | `nouveau-code`, ci-dessous, affiche un code valable 15 minutes ; ouvrez ensuite `/admin/oubli` |
+| Administration refusée, ou ancien mot de passe oublié | `nouveau-code`, ci-dessous, affiche un code valable 15 minutes ; ouvrez ensuite `/acces` |
 | « Ce nom de domaine n'est pas celui du relais » | vous n'utilisez pas l'adresse enregistrée |
 | L'ancien domaine ne marche plus | la commande `adresse` ci-dessous |
 | Boutique : « Signature refusée » | créez un nouveau code de liaison et collez-le dans Encaisse |
@@ -262,21 +271,33 @@ AliExpress et recoller un code de liaison dans chaque boutique. Les webhooks CJ 
 conversation. Le relais envoie seulement des messages. Il ne touche pas aux réglages du robot, qui
 peut donc déjà servir à une boutique.
 
-## Protéger l'administration avec Cloudflare Access
+## Se connecter avec Cloudflare
 
-Cloudflare Access ajoute une seconde porte devant `/admin`. Dans Cloudflare Zero Trust :
+L'administration s'ouvre uniquement par Cloudflare Access. Cloudflare vérifie votre identité, avec votre
+compte Cloudflare ou un code reçu par e-mail selon vos réglages Zero Trust. Il signe ensuite chaque
+demande, et le relais contrôle cette signature à chaque page. Sans elle, l'administration reste fermée,
+même pour quelqu'un qui atteindrait le relais sans passer par Cloudflare.
 
-1. **Access**, **Applications**, **Add an application**, **Self-hosted**.
+**Autoriser une autre personne :** dans Cloudflare Zero Trust, ouvrez l'application « SupplyHarbor » et
+ajoutez son e-mail à la règle. Toute personne autorisée a tous les droits sur le relais.
+
+**Créer l'application à la main** (si vous ne voulez pas donner de jeton) :
+
+1. Dans Zero Trust, créez une application Access de type **Self-hosted**.
 2. Domaine : votre adresse. Chemin : `admin`.
 3. Règle : autoriser seulement votre e-mail.
+4. Recopiez dans SupplyHarbor le nom d'équipe et l'identifiant **AUD** de l'application.
 
-Ne protégez que ce chemin. Ces trois-là doivent rester ouverts, car ils ont leur propre contrôle :
+Ne protégez que ce chemin. Ceux-ci doivent rester ouverts, car ils ont leur propre contrôle :
 
 - `/v1` : demandes des boutiques, signées ;
 - `/oauth/callback` : retour d'AliExpress, accepté seulement pour l'administrateur connecté ;
-- `/webhooks` : messages de CJ, signés.
+- `/webhooks` : messages de CJ, signés ;
+- `/acces` : accès de secours, ouvert par un code demandé sur le serveur ;
+- `/static` et `/.well-known/supplyharbor` : style des pages et vérification de l'adresse.
 
-Laissez aussi `/.well-known/supplyharbor`, qui sert à vérifier l'adresse.
+**Relais installé avant la version 1.3.0 :** votre mot de passe marche encore après la mise à jour.
+L'accueil propose de passer à Cloudflare. Une fois le passage vérifié, le mot de passe est effacé.
 
 ## Sécurité et données
 

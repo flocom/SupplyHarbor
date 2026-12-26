@@ -1,4 +1,5 @@
-// Package cloudflare crée le tunnel définitif avec l'API de Cloudflare. Le jeton d'API est
+// Package cloudflare crée le tunnel définitif et la protection de l'administration avec l'API de
+// Cloudflare, puis vérifie l'identité de l'administrateur. Le jeton d'API est
 // donné à chaque appel : il n'est jamais gardé, ni écrit dans une erreur.
 package cloudflare
 
@@ -23,11 +24,13 @@ import (
 const Base = "https://api.cloudflare.com/client/v4"
 
 // TokenURL ouvre la page de création du jeton, droits déjà cochés :
-// Cloudflare Tunnel (modifier), DNS (modifier), Zone (lire).
+// Cloudflare Tunnel (modifier), DNS (modifier), Zone (lire), Access (applications : modifier ; équipe : lire).
 const TokenURL = "https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=" +
 	"%5B%7B%22key%22%3A%22argotunnel%22%2C%22type%22%3A%22edit%22%7D%2C" +
 	"%7B%22key%22%3A%22dns%22%2C%22type%22%3A%22edit%22%7D%2C" +
-	"%7B%22key%22%3A%22zone%22%2C%22type%22%3A%22read%22%7D%5D" +
+	"%7B%22key%22%3A%22zone%22%2C%22type%22%3A%22read%22%7D%2C" +
+	"%7B%22key%22%3A%22access%22%2C%22type%22%3A%22edit%22%7D%2C" +
+	"%7B%22key%22%3A%22access_acct%22%2C%22type%22%3A%22read%22%7D%5D" +
 	"&accountId=%2A&zoneId=all&name=SupplyHarbor"
 
 // Droits à cocher, tels que Cloudflare les nomme.
@@ -154,7 +157,7 @@ func (c *Client) call(ctx context.Context, token, method, path string, in, out a
 		e.msg = "Jeton Cloudflare refusé (" + what + ", " + code + ") : il est mal copié, expiré ou supprimé. Créez-en un nouveau."
 	case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden || e.has(10000):
 		e.msg = "Cloudflare refuse cette action (" + what + ", " + code + "). Le jeton doit avoir ces droits : " +
-			rightTunnel + " ; " + rightDNS + " ; " + rightZone + ". Celui qui manque ici : " + right + "."
+			rightTunnel + " ; " + rightDNS + " ; " + rightZone + " ; " + rightAccess + " ; " + rightOrg + ". Celui qui manque ici : " + right + "."
 	case res.StatusCode == http.StatusTooManyRequests:
 		e.msg = "Trop de demandes à Cloudflare : attendez quelques minutes, puis réessayez."
 	case res.StatusCode >= 500:

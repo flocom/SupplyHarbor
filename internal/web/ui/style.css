@@ -41,5 +41,5 @@ a.card{color:inherit;text-decoration:none}a.card:hover{border-color:var(--main)}
 .stop{border-color:var(--bad)}.alert>div{flex:1 1 16rem;min-width:0;overflow-wrap:anywhere}.pair{display:grid;grid-template-columns:7rem 1fr;gap:.75rem}
 .row>label{flex:1 1 11rem;margin:0}.row>select{width:auto;flex:1 1 11rem;margin:0}.card .row{margin-top:.6rem}hr{border:0;border-top:1px solid var(--line);margin:1.25rem 0}
 input,select,textarea{font-weight:400!important}.between>div{flex:1 1 18rem}
-@media (max-width:40rem){header form{order:2;margin-left:auto}header nav{order:3;flex-basis:100%}table.cards td[data-l]{justify-content:flex-end;flex-wrap:wrap;gap:.2rem .5rem}table.cards td[data-l]::before{margin-right:auto}}
+@media (max-width:40rem){header form,header>.button{order:2;margin-left:auto}header nav{order:3;flex-basis:100%}table.cards td[data-l]{justify-content:flex-end;flex-wrap:wrap;gap:.2rem .5rem}table.cards td[data-l]::before{margin-right:auto}}
 .grid:has(.stat){grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))}

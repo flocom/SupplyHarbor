@@ -3,6 +3,8 @@ package web
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -17,8 +19,12 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/argon2"
+
 	"github.com/flocom/supplyharbor/internal/aliexpress"
 	"github.com/flocom/supplyharbor/internal/cj"
+	"github.com/flocom/supplyharbor/internal/cloudflare"
+	"github.com/flocom/supplyharbor/internal/fake"
 	"github.com/flocom/supplyharbor/internal/relay"
 	"github.com/flocom/supplyharbor/internal/store"
 	"github.com/flocom/supplyharbor/internal/vault"
@@ -33,7 +39,42 @@ func (adminHost) UpdateNow(context.Context) (string, error) {
 	return "Aucune version plus récente à installer.", nil
 }
 
-const adminPassword = "un mot de passe assez long"
+func (adminHost) AddressCancelled()    {}
+func (adminHost) LocalService() string { return "http://127.0.0.1:8787" }
+func (adminHost) Verify(_ context.Context, _ string, a cloudflare.Access) error {
+	if a.AUD == lateAUD {
+		return errors.New("Cloudflare Access ne protège pas encore /admin")
+	}
+	return nil
+}
+func (adminHost) Zones(_ context.Context, token string) ([]cloudflare.Zone, error) {
+	if token != "bon" {
+		return nil, errors.New("jeton refusé")
+	}
+	return []cloudflare.Zone{{ID: "z", Name: "127.0.0.1", AccountID: "c"}}, nil
+}
+
+const (
+	adminPassword = "un mot de passe assez long"
+	me            = "moi@exemple.fr"
+)
+
+var (
+	adminAUD = strings.Repeat("a1", 32)
+	otherAUD = strings.Repeat("b2", 32)
+	lateAUD  = strings.Repeat("c3", 32)
+)
+
+// oldPassword pose un mot de passe comme le faisaient les versions d'avant la 1.3.0.
+func oldPassword(t *testing.T, s *Server) {
+	t.Helper()
+	salt := []byte("0123456789abcdef")
+	b := base64.RawStdEncoding
+	key := argon2.IDKey([]byte(adminPassword), salt, 2, 19*1024, 1, 32)
+	if err := store.SetSetting(s.DB, KeyPassword, "$argon2id$v=19$m=19456,t=2,p=1$"+b.EncodeToString(salt)+"$"+b.EncodeToString(key)); err != nil {
+		t.Fatal(err)
+	}
+}
 
 type adminBench struct {
 	t      *testing.T
@@ -42,6 +83,18 @@ type adminBench struct {
 	url    string
 	client *http.Client
 	csrf   string
+	net    http.RoundTripper
+	cf     *fake.Access
+	proof  string // preuve posée par Cloudflare sur chaque demande
+}
+
+// RoundTrip ajoute la preuve, comme Cloudflare Access.
+func (b *adminBench) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	if b.proof != "" && strings.HasPrefix(r.URL.Path, "/admin") {
+		r.Header.Set("Cf-Access-Jwt-Assertion", b.proof)
+	}
+	return b.net.RoundTrip(r)
 }
 
 // newAdmin prépare un relais installé. Aucun fournisseur réel : les adresses ne répondent pas.
@@ -68,22 +121,23 @@ func newAdmin(t *testing.T) *adminBench {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(&Server{Relay: svc, DB: db, Vault: v, Log: log, Host: adminHost{}})
+	cf := fake.NewAccess()
+	t.Cleanup(cf.Close)
+	s, err := New(&Server{Relay: svc, DB: db, Vault: v, Log: log, Host: adminHost{}, Gate: &cloudflare.Gate{Base: cf.URL}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetPassword(adminPassword); err != nil {
-		t.Fatal(err)
-	}
-	ts := httptest.NewServer(s.Handler())
+	ts := httptest.NewTLSServer(s.Handler())
 	t.Cleanup(ts.Close)
-	for k, val := range map[string]string{KeyAddress: ts.URL, KeyInstalled: "1"} {
+	for k, val := range map[string]string{KeyAddress: ts.URL, KeyInstalled: "1", keyAccess: `{"team":"` + fake.Team + `","aud":"` + adminAUD + `"}`} {
 		if err := store.SetSetting(db, k, val); err != nil {
 			t.Fatal(err)
 		}
 	}
 	jar, _ := cookiejar.New(nil)
-	return &adminBench{t: t, s: s, logs: logs, url: ts.URL, client: &http.Client{Jar: jar}}
+	b := &adminBench{t: t, s: s, logs: logs, url: ts.URL, cf: cf, net: ts.Client().Transport}
+	b.client = &http.Client{Jar: jar, Transport: b}
+	return b
 }
 
 func (b *adminBench) read(res *http.Response, err error) (int, string) {
@@ -116,6 +170,23 @@ func (b *adminBench) post(path string, kv ...string) (int, string) {
 
 var csrfField = regexp.MustCompile(`name="csrf" value="([^"]+)"`)
 
+// enter ouvre l'administration avec une preuve de Cloudflare.
+func (b *adminBench) enter(aud, email string) (int, string) {
+	b.t.Helper()
+	b.proof = b.cf.Sign(aud, email, nil)
+	return b.open("/admin")
+}
+
+// open lit une page et retient son jeton anti-CSRF.
+func (b *adminBench) open(path string) (int, string) {
+	b.t.Helper()
+	code, body := b.get(path)
+	if m := csrfField.FindStringSubmatch(body); m != nil {
+		b.csrf = m[1]
+	}
+	return code, body
+}
+
 func (b *adminBench) signIn(password string) (int, string) {
 	b.t.Helper()
 	code, body := b.post("/admin/connexion", "password", password)
@@ -137,14 +208,25 @@ func (b *adminBench) want(code int, body string, status int, texts ...string) {
 	}
 }
 
-func TestAdminLogin(t *testing.T) {
+func TestAdminCloudflare(t *testing.T) {
 	b := newAdmin(t)
-	code, body := b.get("/admin/comptes")
-	b.want(code, body, 200, "Mot de passe oublié")
-	code, body = b.signIn("mauvais mot de passe")
-	b.want(code, body, 401, "incorrect")
-	code, body = b.signIn(adminPassword)
-	b.want(code, body, 200, "État du relais", "Déconnexion")
+	refused := func(what string) {
+		t.Helper()
+		if code, body := b.get("/admin/comptes"); code != 403 || !strings.Contains(body, "pas confirmé votre identité") || strings.Contains(body, "Ajouter") {
+			t.Fatalf("%s : %d", what, code)
+		}
+	}
+	refused("sans preuve")
+	b.proof = b.cf.Sign(otherAUD, me, nil)
+	refused("autre application")
+	b.proof = b.cf.Sign(adminAUD, me, func(_, x map[string]any) { x["exp"] = time.Now().Unix() - 5 })
+	refused("preuve expirée")
+
+	code, body := b.enter(adminAUD, me)
+	b.want(code, body, 200, "État du relais", "/cdn-cgi/access/logout")
+	if strings.Contains(body, "mot de passe. <a") {
+		t.Fatal("rappel de l'ancien mot de passe")
+	}
 
 	// Sans jeton, avec un faux jeton ou depuis un autre site : refusé.
 	for _, token := range []string{"", "faux"} {
@@ -161,18 +243,130 @@ func TestAdminLogin(t *testing.T) {
 	}
 	code, body = b.post("/admin/arret", "on", "1")
 	b.want(code, body, 200, "Arrêt d'urgence en cours")
-	if !b.s.Relay.Stopped() {
-		t.Fatal("arrêt non posé")
+
+	// Le témoin du navigateur ne suffit jamais, et il ne passe pas d'une personne à l'autre.
+	b.proof = ""
+	refused("témoin seul")
+	first := b.csrf
+	b.enter(adminAUD, "autre@exemple.fr")
+	if b.csrf == first {
+		t.Fatal("session partagée entre deux personnes")
 	}
 
-	code, body = b.post("/admin/deconnexion")
+	// L'ancien mot de passe n'ouvre rien, même s'il en reste un.
+	oldPassword(t, b.s)
+	b.proof = ""
+	if code, _ = b.signIn(adminPassword); code != 403 {
+		t.Fatalf("ancien mot de passe accepté : %d", code)
+	}
+	refused("après l'ancien mot de passe")
+	if strings.Contains(b.logs.String(), "exemple.fr") {
+		t.Fatal("e-mail dans les journaux")
+	}
+
+	// Réglage illisible : fermé, et non rouvert au mot de passe.
+	if err := store.SetSetting(b.s.DB, keyAccess, "{"); err != nil {
+		t.Fatal(err)
+	}
+	b.proof = b.cf.Sign(adminAUD, me, nil)
+	refused("réglage abîmé")
+}
+
+// Un relais installé avant la 1.3.0 garde son mot de passe jusqu'au passage à Cloudflare.
+func TestAdminLegacy(t *testing.T) {
+	b := newAdmin(t)
+	oldPassword(t, b.s)
+	if err := store.SetSetting(b.s.DB, keyAccess, ""); err != nil {
+		t.Fatal(err)
+	}
+	code, body := b.get("/admin/comptes")
 	b.want(code, body, 200, "Se connecter")
-	code, body = b.get("/admin")
-	b.want(code, body, 200, "Se connecter")
+	code, body = b.signIn("mauvais mot de passe")
+	b.want(code, body, 401, "incorrect")
+	code, body = b.signIn(adminPassword)
+	b.want(code, body, 200, "État du relais", "Passez à la connexion par Cloudflare", "/admin/deconnexion")
+	code, body = b.open("/admin/reglages/acces")
+	b.want(code, body, 200, "Automatique", "À la main")
+	code, body = b.post("/admin/reglages/acces/manuel", "equipe", "pirate.fr", "aud", adminAUD)
+	b.want(code, body, 400, "Nom d&#39;équipe invalide")
+	code, body = b.post("/admin/reglages/acces/proteger", "jeton", "faux", "email", me)
+	b.want(code, body, 400, "Jeton refusé", me)
+	code, body = b.post("/admin/reglages/acces/proteger", "jeton", "bon", "email", "rien")
+	b.want(code, body, 400, "e-mail invalide")
+
+	// La protection n'est pas encore en place : rien ne change, et on peut réessayer.
+	code, body = b.post("/admin/reglages/acces/manuel", "equipe", "equipe-essai", "aud", lateAUD)
+	b.want(code, body, 502, "ne protège pas encore", "Vérifier et enregistrer")
+	if !b.s.CheckPassword(adminPassword) {
+		t.Fatal("mot de passe effacé trop tôt")
+	}
+	code, body = b.get("/admin/reglages/acces/manuel") // Retour de la connexion Cloudflare, en GET.
+	b.want(code, body, 200, "Vérifier et enregistrer")
+	b.post("/admin/reglages/acces/annuler")
+
+	code, body = b.post("/admin/reglages/acces/manuel", "equipe", "equipe-essai", "aud", adminAUD)
+	b.want(code, body, 200, "uniquement par Cloudflare")
+	if store.Setting(b.s.DB, KeyPassword) != "" || b.s.CheckPassword(adminPassword) {
+		t.Fatal("ancien mot de passe gardé")
+	}
+	if code, _ = b.get("/admin"); code != 403 {
+		t.Fatalf("ancienne session encore ouverte : %d", code)
+	}
+	code, body = b.enter(adminAUD, me)
+	b.want(code, body, 200, "État du relais")
+}
+
+func TestRescue(t *testing.T) {
+	b := newAdmin(t)
+	code, body := b.get("/acces")
+	b.want(code, body, 200, "docker compose exec supplyharbor supplyharbor nouveau-code", "/static/style.css")
+	if code, _ = b.get("/static/style.css"); code != 200 {
+		t.Fatal("style illisible sans connexion")
+	}
+	link := func() (int, string) {
+		return b.post("/acces/manuel", "equipe", "equipe-essai", "aud", otherAUD)
+	}
+	linked := func() bool { a, _ := b.s.Access(); return a.AUD == otherAUD }
+	if link(); linked() {
+		t.Fatal("relié sans code")
+	}
+	install, _ := NewCode(b.s.DB, b.s.Vault, CodeInstall, time.Now(), time.Hour)
+	code, body = b.post("/acces/code", "code", install)
+	b.want(code, body, 403, "Aucun code valable")
+	one, _ := NewCode(b.s.DB, b.s.Vault, CodeAccess, time.Now(), 15*time.Minute)
+	code, body = b.post("/acces/code", "code", "AAAA-AAAA-AAAA")
+	b.want(code, body, 403, "Code incorrect")
+	code, body = b.post("/acces/code", "code", strings.ToLower(one))
+	b.want(code, body, 200, "Automatique", "À la main")
+	b.csrf = csrfField.FindStringSubmatch(body)[1]
+	if code, _ = b.get("/admin"); code != 403 { // Le code n'ouvre que cette page.
+		t.Fatalf("administration ouverte par le code : %d", code)
+	}
+	for _, p := range []string{"domaines", "creer", "existant", "confirmer"} { // Et ne change pas l'adresse.
+		if code, _ = b.post("/acces/" + p); code != 404 {
+			t.Errorf("%s : %d", p, code)
+		}
+	}
+	code, body = link()
+	b.want(code, body, 200, "uniquement par Cloudflare")
+	if !linked() {
+		t.Fatal("application non reliée")
+	}
+	code, body = b.post("/acces/code", "code", one)
+	b.want(code, body, 403, "Aucun code valable")
+	if code, _ = b.enter(adminAUD, me); code != 403 {
+		t.Fatal("ancienne application encore acceptée")
+	}
+	code, body = b.enter(otherAUD, me)
+	b.want(code, body, 200, "État du relais")
 }
 
 func TestAdminLoginLimited(t *testing.T) {
 	b := newAdmin(t)
+	oldPassword(t, b.s)
+	if err := store.SetSetting(b.s.DB, keyAccess, ""); err != nil {
+		t.Fatal(err)
+	}
 	for range loginTries {
 		if code, _ := b.signIn("faux"); code != 401 {
 			t.Fatalf("statut %d", code)
@@ -185,49 +379,10 @@ func TestAdminLoginLimited(t *testing.T) {
 	b.want(code, body, 200, "État du relais")
 }
 
-func TestAdminForgottenPassword(t *testing.T) {
-	b := newAdmin(t)
-	code, body := b.get("/admin/oubli")
-	b.want(code, body, 200, "docker compose exec supplyharbor supplyharbor nouveau-code")
-	send := func(c, pw, pw2 string) (int, string) {
-		return b.post("/admin/oubli", "code", c, "new_password", pw, "new_password2", pw2)
-	}
-	const next = "un autre mot de passe"
-	code, body = send("ABCD-EFGH-JKLM", next, next)
-	b.want(code, body, 401, "Aucun code valable")
-
-	one, err := NewCode(b.s.DB, b.s.Vault, CodePassword, time.Now(), 15*time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Un mot de passe refusé ne consomme pas le code.
-	code, body = send(one, "court", "court")
-	b.want(code, body, 400, "12 caractères")
-	code, body = send(one, next, next+"x")
-	b.want(code, body, 400, "différents")
-	code, body = send("AAAA-AAAA-AAAA", next, next)
-	b.want(code, body, 401, "Code incorrect")
-	code, body = send(strings.ToLower(one), next, next)
-	b.want(code, body, 200, "État du relais")
-	code, body = send(one, next, next)
-	b.want(code, body, 401, "Aucun code valable")
-	if b.s.CheckPassword(adminPassword) || !b.s.CheckPassword(next) {
-		t.Fatal("mot de passe non remplacé")
-	}
-
-	// Un code d'installation ne change pas le mot de passe.
-	install, err := NewCode(b.s.DB, b.s.Vault, CodeInstall, time.Now(), time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
-	code, body = send(install, next, next)
-	b.want(code, body, 401, "Aucun code valable")
-}
-
 // TestAdminPages parcourt l'administration avec des données et cherche les secrets dans le HTML.
 func TestAdminPages(t *testing.T) {
 	b := newAdmin(t)
-	b.signIn(adminPassword)
+	b.enter(adminAUD, me)
 	const appSecret, cjKey, bot = "SECRETAPPLICATION123", "CJ123@api@SECRETCLEAPI", "123456789:SECRETROBOTsecretrobotSECRET"
 	const accessToken, refreshToken = "SECRETACCES", "SECRETRENOUVELLEMENT"
 
@@ -321,7 +476,7 @@ func TestAdminPages(t *testing.T) {
 	step("Fuseau enregistré", "/admin/reglages/fuseau", "zone", "America/Montreal")
 	step("supplyharbor-20", "/admin/reglages/sauvegarde")
 
-	secrets := []string{appSecret, cjKey, "SECRET", bot, accessToken, refreshToken, first, second, v.Text(), adminPassword}
+	secrets := []string{appSecret, cjKey, "SECRET", bot, accessToken, refreshToken, first, second, v.Text(), b.proof}
 	pages := map[string][]string{
 		"/admin":                                 {"Tunnel connecté", "Seconde alerte", "&lt;script&gt;", "clé de chiffrement"},
 		"/admin/comptes":                         {"/oauth/callback", "Appli 2", "Acheteur-FR", "3 comptes par adresse IP"},
@@ -335,7 +490,7 @@ func TestAdminPages(t *testing.T) {
 		"/admin/commandes/6":                     {"Payée"},
 		"/admin/webhooks":                        {"À attribuer", "En échec", "HTTP 500", "VIEUX-0"},
 		"/admin/activite":                        {"Appli 2", "limite:ApiCallLimit", "Relais"},
-		"/admin/reglages":                        {"America/Montreal", "/admin/reglages/adresse", "Télécharger la clé", "essai"},
+		"/admin/reglages":                        {"America/Montreal", "/admin/reglages/adresse", "Télécharger la clé", "essai", fake.Team, me},
 	}
 	for path, texts := range pages {
 		code, body := b.get(path)
@@ -384,41 +539,18 @@ func TestAdminPages(t *testing.T) {
 
 func TestAdminKeyOnce(t *testing.T) {
 	b := newAdmin(t)
-	b.signIn(adminPassword)
-	code, body := b.post("/admin/reglages/cle", "password", "faux")
-	b.want(code, body, 200, "Mot de passe incorrect")
-	code, body = b.post("/admin/reglages/cle", "password", adminPassword)
+	b.enter(adminAUD, me)
+	code, body := b.post("/admin/reglages/cle")
 	if code != 200 || strings.TrimSpace(body) != b.s.Vault.Text() {
 		t.Fatalf("clé non donnée : %d", code)
 	}
-	code, body = b.post("/admin/reglages/cle", "password", adminPassword)
+	code, body = b.post("/admin/reglages/cle")
 	b.want(code, body, 200, "déjà été téléchargée")
 	if strings.Contains(body, b.s.Vault.Text()) || strings.Contains(b.logs.String(), b.s.Vault.Text()) {
 		t.Fatal("clé montrée deux fois ou écrite dans les journaux")
 	}
 	if _, body = b.get("/admin"); strings.Contains(body, "Téléchargez-la") {
 		t.Fatal("le rappel devrait avoir disparu")
-	}
-}
-
-func TestAdminChangePassword(t *testing.T) {
-	b := newAdmin(t)
-	b.signIn(adminPassword)
-	other := &http.Client{}
-	other.Jar, _ = cookiejar.New(nil)
-	if code, _ := b.read(other.PostForm(b.url+"/admin/connexion", url.Values{"password": {adminPassword}})); code != 200 {
-		t.Fatal("seconde connexion")
-	}
-	const next = "un autre mot de passe"
-	code, body := b.post("/admin/reglages/motdepasse", "password", "faux", "new_password", next, "new_password2", next)
-	b.want(code, body, 200, "actuel incorrect")
-	code, body = b.post("/admin/reglages/motdepasse", "password", adminPassword, "new_password", next, "new_password2", next)
-	b.want(code, body, 200, "État du relais")
-	if !b.s.CheckPassword(next) {
-		t.Fatal("mot de passe inchangé")
-	}
-	if _, body = b.read(other.Get(b.url + "/admin")); !strings.Contains(body, "Se connecter") {
-		t.Fatal("l'autre session devait être fermée")
 	}
 }
 

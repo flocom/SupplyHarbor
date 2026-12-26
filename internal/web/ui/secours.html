@@ -1,0 +1,11 @@
+{{define "content"}}<div class="card">
+<h2>1. Obtenez un code</h2>
+<p>Sur le serveur, dans le dossier SupplyHarbor, lancez cette commande. Elle affiche un code à usage unique, valable 15 minutes.</p>
+<div class="copy"><code id="cmd">docker compose exec supplyharbor supplyharbor nouveau-code</code><button type="button" class="quiet" data-copy="#cmd">Copier</button></div>
+</div>
+<form class="card" method="post" action="/acces/code">
+<h2>2. Reliez l'administration à Cloudflare</h2>
+<label>Code<input class="code-input" name="code" maxlength="20" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" required></label>
+<button>Continuer</button>
+</form>
+<p><a href="/admin">Retour à l'administration</a></p>{{end}}
