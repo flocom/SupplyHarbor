@@ -27,7 +27,8 @@
 <label>Nom<input name="name" value="{{$a.Name}}" maxlength="60" required></label>
 {{if $cj}}<label>Nouvelle clé API <small>Laissez vide pour garder l'actuelle.</small><input type="password" name="api_key" autocomplete="off"></label>
 <label>Vitesse <small>Requêtes par seconde.</small><select name="level">{{range .Levels}}<option{{if eq . $a.Level}} selected{{end}}>{{.}}</option>{{end}}</select></label>
-<label class="check"><input type="checkbox" name="whitelist"{{if $a.Whitelist}} checked{{end}}><span>Liste blanche activée<small>L'adresse IP de ce serveur est déclarée dans CJ : le compte ne compte plus dans la limite de 3.</small></span></label>
+<label class="check"><input type="checkbox" name="whitelist"{{if $a.Whitelist}} checked{{end}}><span>Liste blanche activée<small>À cocher après avoir déclaré dans CJ l'adresse IP ci-dessous : le compte ne compte plus dans la limite de 3.</small></span></label>
+{{template "ip" .IP}}
 <label>M'alerter si le solde passe sous <small>En dollars. Vide : pas d'alerte.</small><input name="balance_min" inputmode="decimal" value="{{.Threshold}}"></label>{{end}}
 <button>Enregistrer</button></form>
 {{template "caps" .Caps}}

@@ -88,6 +88,7 @@ type accountsData struct {
 	AE, CJ   []*accountView
 	CJInUse  []string
 	Used     int
+	IP       string
 }
 
 type accountData struct {
@@ -95,6 +96,7 @@ type accountData struct {
 	Caps      capView
 	Threshold string
 	Levels    []int
+	IP        string
 }
 
 func (s *Server) accountRoutes(on func(string, http.HandlerFunc)) {
@@ -215,6 +217,7 @@ func (s *Server) accounts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.Used = len(d.CJInUse)
+	d.IP = s.Host.PublicIP(r.Context())
 	s.page(w, r, "comptes", View{Title: "Comptes fournisseurs", Nav: "comptes", Data: d})
 }
 
@@ -238,6 +241,9 @@ func (s *Server) account(w http.ResponseWriter, r *http.Request) {
 	if d.A, err = s.accountView(a, shops); err != nil {
 		s.broken(w, r, err)
 		return
+	}
+	if a.Supplier == supplier.CJ {
+		d.IP = s.Host.PublicIP(r.Context())
 	}
 	if a.BalanceMin > 0 {
 		d.Threshold = relay.Money(a.BalanceMin)

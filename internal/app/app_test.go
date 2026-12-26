@@ -93,7 +93,7 @@ func newWorld(t *testing.T) *world {
 	o := Defaults()
 	o.Dir, o.Listen, o.SetupListen, o.Cloudflared, o.Out = filepath.Join(dir, "data"), "127.0.0.1:0", "127.0.0.1:0", script, w.log
 	o.Cloudflare, o.DoH, o.RootCAs = api.URL, []string{doh.URL}, pool
-	o.AccessKeys = w.acc.URL
+	o.AccessKeys, o.Trace = w.acc.URL, ""
 	o.AliExpress, o.CJ, o.Telegram = refused, refused, refused
 	o.CloseDelay, o.VerifyFor, o.VerifyEvery, o.URLWait = 30*time.Millisecond, 400*time.Millisecond, 20*time.Millisecond, 300*time.Millisecond
 	o.DrainFor = 2 * time.Second

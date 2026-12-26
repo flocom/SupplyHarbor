@@ -182,7 +182,7 @@ balances are always read live.
 ### How many CJ Dropshipping accounts can I use on one server?
 
 CJ allows 3 accounts per IP address in 24 hours. SupplyHarbor enforces this limit. Accounts with CJ's IP
-whitelist enabled are not counted. The relay never uses proxies to work around it.
+whitelist enabled are not counted: the relay shows the server IP address to add in CJ. The relay never uses proxies to work around it.
 
 ### Does it place real orders automatically?
 
