@@ -304,7 +304,7 @@ func TestTokenURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := u.Query().Get("permissionGroupKeys"); got != `[{"key":"argotunnel","type":"edit"},{"key":"dns","type":"edit"},{"key":"zone","type":"read"}]` {
+	if got := u.Query().Get("permissionGroupKeys"); got != `[{"key":"argotunnel","type":"edit"},{"key":"dns","type":"edit"},{"key":"zone","type":"read"},{"key":"access","type":"edit"},{"key":"access_acct","type":"read"}]` {
 		t.Fatal(got)
 	}
 	if u.Query().Get("accountId") != "*" || u.Query().Get("name") != "SupplyHarbor" {

@@ -2,6 +2,7 @@
 {{if .Stopped}}<div class="card stop bad"><h2>Arrêt d'urgence en cours</h2>
 <p>Aucun achat ne part, pour toutes les boutiques. Les lectures et le suivi continuent.</p>
 <form method="post" action="/admin/arret" data-confirm="Reprendre les achats de toutes les boutiques ?"><input type="hidden" name="csrf" value="{{$csrf}}"><button>Reprendre les achats</button></form></div>{{end}}
+{{if .Legacy}}<p class="note warn">Cette administration s'ouvre encore avec un mot de passe. <a href="/admin/reglages/acces">Passez à la connexion par Cloudflare</a>, plus sûre.</p>{{end}}
 {{if not .KeySaved}}<p class="note warn">Votre clé de chiffrement n'est gardée que sur ce serveur. Sans elle, une sauvegarde ne sert à rien. <a href="/admin/reglages#cle">Téléchargez-la</a> et rangez-la ailleurs.</p>{{end}}
 <div class="grid">
 <a class="card stat" href="/admin/commandes?etat=incertaine"><strong>{{.Counts.Uncertain}}</strong>{{if .Counts.Uncertain}}<span class="tag bad">À vérifier</span> {{end}}commande(s) incertaine(s)</a>

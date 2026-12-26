@@ -33,14 +33,17 @@ func (apiHost) UpdateNow(context.Context) (string, error)                { retur
 func (apiHost) CreateTunnel(context.Context, string, cloudflare.Zone, string) (string, error) {
 	return "", nil
 }
-func (apiHost) Verify(context.Context, string) error { return nil }
-func (apiHost) AddressConfirmed(string, bool)        {}
-func (apiHost) AddressCancelled()                    {}
-func (apiHost) Finished()                            {}
-func (apiHost) NewCode() error                       { return nil }
-func (apiHost) TunnelState() string                  { return "externe" }
-func (apiHost) LocalService() string                 { return "http://127.0.0.1:8787" }
-func (apiHost) Version() string                      { return "test" }
+func (apiHost) Protect(context.Context, string, cloudflare.Zone, string, string) (cloudflare.Access, error) {
+	return cloudflare.Access{}, nil
+}
+func (apiHost) Verify(context.Context, string, cloudflare.Access) error { return nil }
+func (apiHost) AddressConfirmed(string, bool)                           {}
+func (apiHost) AddressCancelled()                                       {}
+func (apiHost) Finished()                                               {}
+func (apiHost) NewCode() error                                          { return nil }
+func (apiHost) TunnelState() string                                     { return "externe" }
+func (apiHost) LocalService() string                                    { return "http://127.0.0.1:8787" }
+func (apiHost) Version() string                                         { return "test" }
 
 const apiAddress = "https://supply.exemple.fr"
 
@@ -233,7 +236,8 @@ func TestOAuthCallback(t *testing.T) {
 	e.must(err)
 	// Une session d'administrateur, puis une demande lancée depuis elle.
 	rec := httptest.NewRecorder()
-	e.must(e.srv.open(rec, httptest.NewRequest("GET", "/", nil), scopeAdmin))
+	_, err = e.srv.open(rec, httptest.NewRequest("GET", "/", nil), scopeCloud+"moi")
+	e.must(err)
 	cookie := rec.Result().Cookies()[0]
 	if !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode {
 		t.Error("témoin de session mal protégé")

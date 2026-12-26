@@ -60,6 +60,8 @@ Supplier APIs are designed for one store. Running several stores raises the same
 - **Admin panel.** Orders, accounts, stores, errors, pauses and webhooks, readable on a phone. The
   interface is in French.
 - **Built-in Cloudflare Tunnel.** Public HTTPS address without opening a port.
+- **Cloudflare Access login.** The admin panel opens only through Cloudflare, and the relay checks the
+  signature on every request. No password to manage.
 - **Automatic updates.** New GitHub releases are installed within the hour, with rollback if the new
   version does not start.
 - **Telegram alerts** (optional) for uncertain orders, low balance, reached caps and failed webhooks.
@@ -85,7 +87,8 @@ order numbers.
 ## Quick start
 
 You need a 64-bit ARM server (for example an Oracle Cloud Ampere instance) with Docker, and a domain
-managed by Cloudflare.
+managed by Cloudflare. Open Zero Trust once in your Cloudflare dashboard and pick a team name; the free
+plan is enough.
 
 ```bash
 git clone https://github.com/flocom/SupplyHarbor.git && cd SupplyHarbor && docker compose up -d --build
@@ -98,10 +101,11 @@ docker compose logs
 The logs show a temporary address and a single-use code. Open the address, enter the code, and follow
 the setup assistant:
 
-1. Create the administrator account.
-2. Choose the permanent address. The assistant can create the Cloudflare Tunnel and DNS record for you,
-   or use a tunnel you already have.
-3. Let SupplyHarbor check the address. The temporary access then closes.
+1. Choose the permanent address. The assistant can create the Cloudflare Tunnel, the DNS record and the
+   Cloudflare Access login for you, or use a tunnel you already have.
+2. Enter your email. Cloudflare opens the admin panel to that address only. There is no SupplyHarbor
+   password.
+3. Let SupplyHarbor check the address and its protection. The temporary access then closes.
 4. Add your AliExpress and CJ accounts, then your stores.
 
 ### Automatic updates
@@ -141,7 +145,9 @@ is shown once and can be revoked.
 
 ## Security and privacy
 
-- Credentials and tokens are encrypted at rest with AES-256-GCM. The admin password is hashed with Argon2id.
+- Credentials and tokens are encrypted at rest with AES-256-GCM.
+- The admin panel accepts only requests signed by your Cloudflare Access application (RS256). If you are
+  locked out, a single-use code requested on the server lets you link it again.
 - Customer names, addresses and phone numbers are never written to logs or stored in clear text. A
   waiting webhook is encrypted, then erased after delivery or after 7 days.
 - The container is non-root with a read-only file system, and its port is bound to localhost only.

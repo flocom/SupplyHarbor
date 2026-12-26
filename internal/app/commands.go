@@ -27,7 +27,7 @@ import (
 const usage = `Commandes de SupplyHarbor :
   serveur               fait tourner le relais (par défaut)
   sante                 dit si le relais répond
-  nouveau-code          affiche un code à usage unique (installation, ou mot de passe oublié)
+  nouveau-code          affiche un code à usage unique (installation, ou accès de secours)
   adresse https://…     remplace l'adresse publique, si l'ancienne est perdue
   restaurer [fichier]   liste les sauvegardes, ou en restaure une (« - » : lue sur l'entrée)
   restaurer-cle         remet la clé de chiffrement, lue sur l'entrée
@@ -103,7 +103,7 @@ func printCode(o Options, out io.Writer) error {
 	defer db.Close()
 	kind, life, where := web.CodeInstall, time.Hour, "Saisissez-le sur la page d'installation. Son adresse est dans « docker compose logs » ; si l'accès temporaire\nest fermé, rouvrez-le avec « docker compose restart » (un autre code sera affiché)."
 	if store.Setting(db, web.KeyInstalled) != "" {
-		kind, life, where = web.CodePassword, 15*time.Minute, "Ouvrez "+store.Setting(db, web.KeyAddress)+"/admin/oubli et choisissez un nouveau mot de passe."
+		kind, life, where = web.CodeAccess, 15*time.Minute, "Ouvrez "+store.Setting(db, web.KeyAddress)+web.RescuePath+" pour relier de nouveau l'administration à Cloudflare."
 	}
 	code, err := web.NewCode(db, v, kind, time.Now(), life)
 	if err != nil {
@@ -141,9 +141,10 @@ func setAddress(o Options, args []string, out io.Writer) error {
 Cette commande ne touche ni à Cloudflare ni au DNS : votre tunnel doit déjà mener cette adresse à %s
 Ensuite :
   1. remplacez l'adresse de retour dans chaque application AliExpress ;
-  2. donnez un nouveau code de liaison à chaque boutique.
+  2. donnez un nouveau code de liaison à chaque boutique ;
+  3. si l'administration est refusée, lancez « nouveau-code » puis ouvrez https://%s/acces
 Les webhooks CJ sont réenregistrés tout seuls.
-`, u.Host, o.Service)
+`, u.Host, o.Service, u.Host)
 	return nil
 }
 

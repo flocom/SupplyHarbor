@@ -13,8 +13,8 @@ import (
 
 // Usages d'un code à usage unique.
 const (
-	CodeInstall  = "installation"
-	CodePassword = "mot_de_passe"
+	CodeInstall = "installation"
+	CodeAccess  = "acces"
 )
 
 const (

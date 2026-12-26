@@ -1,0 +1,8 @@
+{{define "content"}}<div class="card">
+<p>Cloudflare n'a pas confirmé votre identité, donc l'administration reste fermée.</p>
+<p>Rechargez la page. Si rien ne change, l'application Cloudflare Access a sans doute été supprimée ou modifiée.</p>
+<p><a class="button" href="/admin">Réessayer</a></p></div>
+<div class="card"><h2>Toujours bloqué ?</h2>
+<p>Sur le serveur, dans le dossier SupplyHarbor, demandez un code de secours :</p>
+<div class="copy"><code id="cmd">docker compose exec supplyharbor supplyharbor nouveau-code</code><button type="button" class="quiet" data-copy="#cmd">Copier</button></div>
+<p>Puis ouvrez <a href="/acces">l'accès de secours</a>.</p></div>{{end}}

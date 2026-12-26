@@ -1,0 +1,27 @@
+{{define "content"}}{{with .Data}}
+{{if not (or .Settings .Only)}}<ol class="steps"><li class="done">Code</li><li class="done">Adresse</li><li class="now">Connexion</li><li>Vérification</li></ol>{{end}}
+<p>L'administration de <strong>{{.Host}}</strong> s'ouvre uniquement par Cloudflare : il n'y a pas de mot de passe SupplyHarbor.</p>
+<section class="card"><h2>Automatique <span class="tag ok">recommandé</span></h2>
+<p class="soft">Cloudflare Zero Trust doit être activé sur votre compte (l'offre gratuite suffit) : ouvrez <a href="https://one.dash.cloudflare.com/" target="_blank" rel="noopener noreferrer">Zero Trust</a> une première fois et choisissez un nom d'équipe.</p>
+<p>1. <a href="{{.TokenURL}}" target="_blank" rel="noopener noreferrer">Ouvrez la page des jetons Cloudflare</a> et créez un jeton avec au moins ces droits :</p>
+<ul><li>Compte → <strong>Access: Apps and Policies</strong> → Modifier</li><li>Compte → <strong>Access: Organizations, Identity Providers, and Groups</strong> → Lire</li><li>Zone → <strong>Zone</strong> → Lire</li></ul>
+<form method="post" action="{{.Base}}/proteger">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<label>2. Collez le jeton ici<small>Il sert une seule fois et n'est jamais enregistré.</small>
+<input type="password" name="jeton" required autocomplete="off" spellcheck="false"></label>
+<label>Votre e-mail<small>Cloudflare n'ouvrira l'administration qu'à cette adresse. Le plus simple : celle de votre compte Cloudflare.</small>
+<input type="email" name="email" value="{{.Email}}" required maxlength="254" autocomplete="email"></label>
+<button>Protéger l'administration</button></form></section>
+<section class="card"><h2>À la main</h2>
+<ol><li>Dans Cloudflare Zero Trust, créez une application Access de type « Self-hosted ».</li>
+<li>Domaine : <strong>{{.Host}}</strong>, chemin : <strong>admin</strong>. Rien d'autre ne doit être protégé, sinon les boutiques seraient bloquées.</li>
+<li>Règle : autoriser seulement votre e-mail.</li>
+<li>Recopiez ici le nom d'équipe et l'identifiant AUD de l'application.</li></ol>
+<form method="post" action="{{.Base}}/manuel">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<label>Équipe<input name="equipe" value="{{.Team}}" required maxlength="100" placeholder="monequipe.cloudflareaccess.com" autocapitalize="none" spellcheck="false"></label>
+<label>Identifiant AUD<input name="aud" value="{{.AUD}}" required maxlength="80" autocapitalize="none" autocomplete="off" spellcheck="false"></label>
+<button class="quiet">Relier cette application</button></form></section>
+{{if .Only}}{{if .Settings}}<p><a href="/admin/reglages">Retour aux réglages</a></p>{{end}}
+{{else}}<form method="post" action="{{.Base}}/annuler"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="quiet">Choisir une autre adresse</button></form>{{end}}
+{{end}}{{end}}

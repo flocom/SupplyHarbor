@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} · SupplyHarbor</title>
-<link rel="icon" href="/admin/static/logo.svg">
-<link rel="stylesheet" href="/admin/static/style.css">
-<script src="/admin/static/app.js" defer></script>
+<link rel="icon" href="/static/logo.svg">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
 </head>
 <body{{if not .Nav}} class="solo"{{end}}>
 <header>
-<a class="brand" href="/admin"><img src="/admin/static/logo.svg" alt="" width="26" height="26"> SupplyHarbor</a>
+<a class="brand" href="/admin"><img src="/static/logo.svg" alt="" width="26" height="26"> SupplyHarbor</a>
 {{if .Nav}}<nav aria-label="Rubriques">
 <a href="/admin"{{if eq .Nav "accueil"}} aria-current="page"{{end}}>Accueil</a>
 <a href="/admin/comptes"{{if eq .Nav "comptes"}} aria-current="page"{{end}}>Comptes</a>
@@ -20,7 +20,7 @@
 <a href="/admin/activite"{{if eq .Nav "activite"}} aria-current="page"{{end}}>Activité</a>
 <a href="/admin/reglages"{{if eq .Nav "reglages"}} aria-current="page"{{end}}>Réglages</a>
 </nav>
-<form method="post" action="/admin/deconnexion"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="quiet">Déconnexion</button></form>{{end}}
+{{if .Who}}<a class="button quiet" href="/cdn-cgi/access/logout" title="{{.Who}}">Déconnexion</a>{{else}}<form method="post" action="/admin/deconnexion"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="quiet">Déconnexion</button></form>{{end}}{{end}}
 </header>
 <main>
 <h1>{{.Title}}</h1>

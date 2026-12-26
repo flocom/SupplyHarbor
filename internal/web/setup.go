@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -19,6 +20,9 @@ import (
 const (
 	setupPath   = "/installation"
 	addressPath = "/admin/reglages/adresse"
+	accessPath  = "/admin/reglages/acces"
+	// RescuePath est l'accès de secours.
+	RescuePath = "/acces"
 
 	// KeyPending vaut waiting tant que l'on attend la première visite par un tunnel existant.
 	waiting     = "existant"
@@ -84,29 +88,16 @@ func (s *Server) SetupHandler() http.Handler {
 
 	mux.HandleFunc("GET /{$}", home)
 	mux.HandleFunc("GET "+setupPath, func(w http.ResponseWriter, r *http.Request) {
-		x := s.session(r)
-		switch {
-		case x == nil || x.scope != scopeCode:
+		if x := s.session(r); x == nil || x.scope != scopeCode {
 			s.codePage(w, r, http.StatusOK, "")
-		case store.Setting(s.DB, KeyPassword) == "":
-			s.passwordPage(w, r, http.StatusOK, "")
-		default:
-			f.show(w, r, http.StatusOK, "")
+			return
 		}
+		f.show(w, r, http.StatusOK, "")
 	})
 	mux.HandleFunc("POST "+setupPath+"/code", s.enterCode)
-	mux.HandleFunc("POST "+setupPath+"/compte", guard(s.createAdmin))
-	f.routes(mux, func(next http.HandlerFunc) http.HandlerFunc {
-		return guard(func(w http.ResponseWriter, r *http.Request) {
-			if store.Setting(s.DB, KeyPassword) == "" { // Pas d'adresse sans administrateur.
-				home(w, r)
-				return
-			}
-			next(w, r)
-		})
-	})
+	f.routes(mux, guard)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.Installed() && !strings.HasPrefix(r.URL.Path, "/admin/static/") {
+		if s.Installed() && !strings.HasPrefix(r.URL.Path, staticPath) {
 			http.Error(w, "L'installation est terminée : cet accès est fermé.", http.StatusGone)
 			return
 		}
@@ -115,15 +106,11 @@ func (s *Server) SetupHandler() http.Handler {
 }
 
 type stepView struct {
-	Step int // 1 : code, 2 : administrateur, 3 : adresse, 4 : vérification
+	Step int // 1 : code, 2 : adresse, 3 : connexion, 4 : vérification
 }
 
 func (s *Server) codePage(w http.ResponseWriter, r *http.Request, status int, problem string) {
 	s.render(w, r, status, "installation-code", View{Title: "Installation", Error: problem, Data: stepView{1}})
-}
-
-func (s *Server) passwordPage(w http.ResponseWriter, r *http.Request, status int, problem string) {
-	s.render(w, r, status, "installation-compte", View{Title: "Compte administrateur", Error: problem, Data: stepView{2}})
 }
 
 func (s *Server) enterCode(w http.ResponseWriter, r *http.Request) {
@@ -140,7 +127,7 @@ func (s *Server) enterCode(w http.ResponseWriter, r *http.Request) {
 	}
 	switch res {
 	case codeOK:
-		if err := s.open(w, r, scopeCode); err != nil {
+		if _, err := s.open(w, r, scopeCode); err != nil {
 			s.Log.Error("session", "erreur", err.Error())
 			s.codePage(w, r, http.StatusServiceUnavailable, "Erreur interne : redémarrez le conteneur pour obtenir un nouveau code.")
 			return
@@ -158,31 +145,12 @@ func (s *Server) enterCode(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) createAdmin(w http.ResponseWriter, r *http.Request) {
-	if store.Setting(s.DB, KeyPassword) == "" {
-		pw := r.PostFormValue("motdepasse")
-		if pw != r.PostFormValue("confirmation") {
-			s.passwordPage(w, r, http.StatusBadRequest, "Les deux mots de passe sont différents.")
-			return
-		}
-		if err := s.SetPassword(pw); err != nil {
-			s.passwordPage(w, r, http.StatusBadRequest, sentence(err.Error()))
-			return
-		}
-		// SetPassword ferme toutes les sessions, celle-ci comprise.
-		if err := s.open(w, r, scopeCode); err != nil {
-			s.Log.Error("session", "erreur", err.Error())
-		}
-	}
-	http.Redirect(w, r, setupPath, http.StatusSeeOther)
-}
-
 var domainRe = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
 
 // detect retient le nom de domaine de la première visite par un tunnel existant. Il ne sert à rien
 // tant que l'administrateur ne l'a pas confirmé, puis vérifié depuis Internet.
 func (s *Server) detect(w http.ResponseWriter, r *http.Request, host string) {
-	if strings.HasPrefix(r.URL.Path, "/admin/static/") {
+	if strings.HasPrefix(r.URL.Path, staticPath) {
 		mux := http.NewServeMux()
 		s.static(mux)
 		mux.ServeHTTP(w, r)
@@ -204,12 +172,58 @@ func (s *Server) detect(w http.ResponseWriter, r *http.Request, host string) {
 // addressRoutes : changement d'adresse dans les réglages.
 func (s *Server) addressRoutes(mux *http.ServeMux) {
 	f := &addressFlow{s: s, base: addressPath, nav: "reglages"}
-	denied := func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/admin/connexion", http.StatusSeeOther)
-	}
-	guard := func(next http.HandlerFunc) http.HandlerFunc { return s.protect(scopeAdmin, denied, next) }
+	guard := func(next http.HandlerFunc) http.HandlerFunc { return s.protect(scopeAdmin, s.denied, next) }
 	mux.HandleFunc("GET "+addressPath, guard(func(w http.ResponseWriter, r *http.Request) { f.show(w, r, http.StatusOK, "") }))
 	f.routes(mux, guard)
+	only := &addressFlow{s: s, base: accessPath, nav: "reglages", only: true}
+	mux.HandleFunc("GET "+accessPath, guard(func(w http.ResponseWriter, r *http.Request) { only.show(w, r, http.StatusOK, "") }))
+	only.routes(mux, guard)
+}
+
+// rescueRoutes : accès de secours, hors de /admin, ouvert par un code demandé sur le serveur. Il ne
+// sert qu'à relier de nouveau l'administration à Cloudflare.
+func (s *Server) rescueRoutes(mux *http.ServeMux) {
+	f := &addressFlow{s: s, base: RescuePath, only: true}
+	page := func(w http.ResponseWriter, r *http.Request, status int, problem string) {
+		s.render(w, r, status, "secours", View{Title: "Accès de secours", Error: problem})
+	}
+	home := func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, RescuePath, http.StatusSeeOther) }
+	mux.HandleFunc("GET "+RescuePath, func(w http.ResponseWriter, r *http.Request) {
+		if x := s.session(r); x == nil || x.scope != scopeCode {
+			page(w, r, http.StatusOK, "")
+			return
+		}
+		f.show(w, r, http.StatusOK, "")
+	})
+	mux.HandleFunc("POST "+RescuePath+"/code", func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxForm)
+		if !sameSite(r) {
+			page(w, r, http.StatusForbidden, "Cette page a expiré : rechargez-la et recommencez.")
+			return
+		}
+		if !s.mayTry(r) {
+			page(w, r, http.StatusTooManyRequests, tooMany)
+			return
+		}
+		res, err := s.useCode(CodeAccess, r.PostFormValue("code"))
+		if err == nil && res == codeOK {
+			_, err = s.open(w, r, scopeCode)
+		}
+		switch {
+		case err != nil:
+			s.Log.Error("accès de secours", "erreur", err.Error())
+			page(w, r, http.StatusServiceUnavailable, "Erreur interne : demandez un nouveau code.")
+		case res == codeOK:
+			home(w, r)
+		case res == codeWrong:
+			page(w, r, http.StatusForbidden, "Code incorrect.")
+		case res == codeExhausted:
+			page(w, r, http.StatusForbidden, "Code incorrect. Après 5 essais, il est annulé : demandez-en un nouveau avec la commande.")
+		default:
+			page(w, r, http.StatusForbidden, "Aucun code valable. Lancez la commande pour en obtenir un nouveau.")
+		}
+	})
+	f.routes(mux, func(next http.HandlerFunc) http.HandlerFunc { return s.protect(scopeCode, home, next) })
 }
 
 // addressFlow est le choix de l'adresse publique : dans l'assistant, puis dans les réglages.
@@ -217,6 +231,7 @@ type addressFlow struct {
 	s    *Server
 	base string
 	nav  string
+	only bool // l'adresse ne change pas : seule la connexion est refaite
 }
 
 type addressView struct {
@@ -232,13 +247,28 @@ type addressView struct {
 	Zones    []cloudflare.Zone
 	Zone     string
 	Sub      string
+	Only     bool
+	Host     string // nom protégé
+	Email    string
+	Team     string
+	AUD      string
 }
 
 func (f *addressFlow) routes(mux *http.ServeMux, guard func(http.HandlerFunc) http.HandlerFunc) {
+	list := map[string]http.HandlerFunc{"proteger": f.protect, "manuel": f.manual, "verifier": f.verify, "annuler": f.cancel}
+	for name := range list { // Après une connexion, Cloudflare ramène à l'adresse demandée, mais en GET.
+		mux.HandleFunc("GET "+f.base+"/"+name, guard(f.back))
+	}
+	for name, h := range list {
+		mux.HandleFunc("POST "+f.base+"/"+name, guard(h))
+	}
+	if f.only {
+		return
+	}
 	mux.HandleFunc("GET "+f.base+"/etat", guard(f.state))
-	mux.HandleFunc("GET "+f.base+"/domaines", guard(func(w http.ResponseWriter, r *http.Request) { f.zonesPage(w, r, http.StatusOK, "", "", "supply") }))
+	mux.HandleFunc("GET "+f.base+"/domaines", guard(func(w http.ResponseWriter, r *http.Request) { f.zonesPage(w, r, http.StatusOK, "", "", "supply", "") }))
 	for name, h := range map[string]http.HandlerFunc{
-		"domaines": f.zones, "creer": f.create, "existant": f.existing, "confirmer": f.confirm, "verifier": f.verify, "annuler": f.cancel,
+		"domaines": f.zones, "creer": f.create, "existant": f.existing, "confirmer": f.confirm,
 	} {
 		mux.HandleFunc("POST "+f.base+"/"+name, guard(h))
 	}
@@ -246,7 +276,24 @@ func (f *addressFlow) routes(mux *http.ServeMux, guard func(http.HandlerFunc) ht
 
 func (f *addressFlow) view(step int) addressView {
 	s := f.s
-	return addressView{Step: step, Base: f.base, Settings: f.nav != "", Current: s.Address(), Service: s.Host.LocalService(), TokenURL: cloudflare.TokenURL}
+	return addressView{Step: step, Base: f.base, Settings: f.nav != "", Current: s.Address(), Service: s.Host.LocalService(), TokenURL: cloudflare.TokenURL, Only: f.only}
+}
+
+// accessPage demande comment relier /admin de l'adresse en attente à Cloudflare.
+func (f *addressFlow) accessPage(w http.ResponseWriter, r *http.Request, status int, problem string, v addressView) {
+	v.Step, v.Host = 3, hostOf(f.target())
+	if v.Email == "" {
+		v.Email = f.s.session(r).email
+	}
+	f.page(w, r, status, "acces", "Connexion par Cloudflare", problem, v)
+}
+
+// target est l'adresse dont /admin est à protéger.
+func (f *addressFlow) target() string {
+	if f.only {
+		return f.s.Address()
+	}
+	return store.Setting(f.s.DB, KeyPending)
 }
 
 func (f *addressFlow) page(w http.ResponseWriter, r *http.Request, status int, page, title, problem string, v addressView) {
@@ -256,11 +303,16 @@ func (f *addressFlow) page(w http.ResponseWriter, r *http.Request, status int, p
 // show reprend là où on en était, même après un redémarrage.
 func (f *addressFlow) show(w http.ResponseWriter, r *http.Request, status int, problem string) {
 	s := f.s
-	switch p := store.Setting(s.DB, KeyPending); p {
+	p := store.Setting(s.DB, KeyPending)
+	if _, ready := readAccess(s.DB, keyAccessPending); !ready && (f.only || p != "" && p != waiting) || f.only && p != s.Address() {
+		f.accessPage(w, r, status, problem, f.view(3))
+		return
+	}
+	switch p {
 	case "":
-		f.page(w, r, status, "adresse", "Adresse publique", problem, f.view(3))
+		f.page(w, r, status, "adresse", "Adresse publique", problem, f.view(2))
 	case waiting:
-		v := f.view(3)
+		v := f.view(2)
 		v.Seen = store.Setting(s.DB, keySeen)
 		f.page(w, r, status, "adresse-existant", "Tunnel existant", problem, v)
 	default:
@@ -286,21 +338,24 @@ func (f *addressFlow) zones(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	zones, err := s.Host.Zones(ctx, token)
 	if err != nil {
-		f.page(w, r, http.StatusBadRequest, "adresse", "Adresse publique", sentence(err.Error()), f.view(3))
+		f.page(w, r, http.StatusBadRequest, "adresse", "Adresse publique", sentence(err.Error()), f.view(2))
 		return
 	}
 	s.wizard.put(s.session(r).hash, heldToken{token: token, zones: zones, until: time.Now().Add(apiTokenLife)})
 	http.Redirect(w, r, f.base+"/domaines", http.StatusSeeOther)
 }
 
-func (f *addressFlow) zonesPage(w http.ResponseWriter, r *http.Request, status int, problem, zone, sub string) {
+func (f *addressFlow) zonesPage(w http.ResponseWriter, r *http.Request, status int, problem, zone, sub, email string) {
 	h, ok := f.s.wizard.get(f.s.session(r).hash)
 	if !ok {
 		f.back(w, r)
 		return
 	}
-	v := f.view(3)
-	v.Zones, v.Zone, v.Sub = h.zones, zone, sub
+	v := f.view(2)
+	v.Zones, v.Zone, v.Sub, v.Email = h.zones, zone, sub, email
+	if email == "" {
+		v.Email = f.s.session(r).email
+	}
 	f.page(w, r, status, "adresse-domaines", "Choix du domaine", problem, v)
 }
 
@@ -308,10 +363,10 @@ func (f *addressFlow) create(w http.ResponseWriter, r *http.Request) {
 	s := f.s
 	h, ok := s.wizard.get(s.session(r).hash)
 	if !ok {
-		f.page(w, r, http.StatusBadRequest, "adresse", "Adresse publique", "Le jeton Cloudflare n'est plus en mémoire : collez-le à nouveau.", f.view(3))
+		f.page(w, r, http.StatusBadRequest, "adresse", "Adresse publique", "Le jeton Cloudflare n'est plus en mémoire : collez-le à nouveau.", f.view(2))
 		return
 	}
-	id, sub := r.PostFormValue("domaine"), strings.ToLower(strings.TrimSpace(r.PostFormValue("sous_domaine")))
+	id, sub, email := r.PostFormValue("domaine"), strings.ToLower(strings.TrimSpace(r.PostFormValue("sous_domaine"))), strings.TrimSpace(r.PostFormValue("email"))
 	var zone cloudflare.Zone
 	for _, z := range h.zones {
 		if z.ID == id {
@@ -319,51 +374,147 @@ func (f *addressFlow) create(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if zone.ID == "" || sub == "" {
-		f.zonesPage(w, r, http.StatusBadRequest, "Choisissez un domaine et un sous-domaine.", id, sub)
+		f.zonesPage(w, r, http.StatusBadRequest, "Choisissez un domaine et un sous-domaine.", id, sub, email)
+		return
+	}
+	if _, err := cloudflare.CleanEmail(email); err != nil {
+		f.zonesPage(w, r, http.StatusBadRequest, sentence(err.Error()), id, sub, email)
 		return
 	}
 	// Une fois la création lancée, elle va au bout même si la page est fermée.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 90*time.Second)
 	defer cancel()
 	address, err := s.Host.CreateTunnel(ctx, h.token, zone, strings.TrimSuffix(sub, ".")+"."+zone.Name)
+	var access cloudflare.Access
+	_, linked := s.Access()
+	if err == nil && (address != s.Address() || !linked) {
+		access, err = s.Host.Protect(ctx, h.token, zone, hostOf(address), email)
+	}
 	if err != nil {
 		status := http.StatusBadGateway
 		var taken *cloudflare.TakenError
-		if errors.As(err, &taken) {
+		var conflict *cloudflare.ConflictError
+		if errors.As(err, &taken) || errors.As(err, &conflict) {
 			status = http.StatusConflict
 		}
-		f.zonesPage(w, r, status, sentence(err.Error()), id, sub)
+		f.zonesPage(w, r, status, sentence(err.Error()), id, sub, email)
 		return
 	}
 	s.wizard.drop(h.token) // Il a servi une fois : il est oublié.
-	if address == s.Address() {
+	if address == s.Address() && linked {
 		f.clear()
 		s.flash(r, "Cette adresse est déjà celle du relais.")
 		f.back(w, r)
 		return
 	}
-	f.await(w, r, address, false)
+	if f.await(w, r, address, false, &access) {
+		f.next(w, r, address)
+	}
 }
 
-// await enregistre une adresse à vérifier.
-func (f *addressFlow) await(w http.ResponseWriter, r *http.Request, address string, external bool) {
-	ext := ""
-	if external {
-		ext = "1"
-	}
-	err := f.s.DB.Tx(func(tx *sql.Tx) error {
-		return errors.Join(store.SetSetting(tx, KeyPending, address), store.SetSetting(tx, keyExternal, ext), store.SetSetting(tx, keySeen, ""))
-	})
-	if err != nil {
-		f.s.Log.Error("adresse", "erreur", err.Error())
-		f.show(w, r, http.StatusServiceUnavailable, "Erreur interne : réessayez.")
+// next passe à la vérification. Si l'adresse ne change pas, elle se fait tout de suite : Cloudflare
+// garde déjà /admin et couperait la page suivante.
+func (f *addressFlow) next(w http.ResponseWriter, r *http.Request, address string) {
+	if address == f.s.Address() {
+		f.verify(w, r)
 		return
 	}
 	f.back(w, r)
 }
 
+// protect crée l'application Access avec un jeton d'API, oublié aussitôt.
+func (f *addressFlow) protect(w http.ResponseWriter, r *http.Request) {
+	s, address := f.s, f.target()
+	host := hostOf(address)
+	if host == "" {
+		f.back(w, r)
+		return
+	}
+	v := f.view(3)
+	v.Email = strings.TrimSpace(r.PostFormValue("email"))
+	fail := func(status int, err error) { f.accessPage(w, r, status, sentence(err.Error()), v) }
+	email, err := cloudflare.CleanEmail(v.Email)
+	if err != nil {
+		fail(http.StatusBadRequest, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 90*time.Second)
+	defer cancel()
+	token := strings.TrimSpace(r.PostFormValue("jeton"))
+	zones, err := s.Host.Zones(ctx, token)
+	if err != nil {
+		fail(http.StatusBadRequest, err)
+		return
+	}
+	zone, ok := cloudflare.ZoneOf(zones, host)
+	if !ok {
+		fail(http.StatusBadRequest, errors.New("ce jeton ne voit pas le domaine de "+host+" : ajoutez ce domaine au jeton"))
+		return
+	}
+	access, err := s.Host.Protect(ctx, token, zone, host, email)
+	if err != nil {
+		status := http.StatusBadGateway
+		var conflict *cloudflare.ConflictError
+		if errors.As(err, &conflict) {
+			status = http.StatusConflict
+		}
+		fail(status, err)
+		return
+	}
+	f.keep(w, r, address, access)
+}
+
+// manual relie une application Access créée à la main.
+func (f *addressFlow) manual(w http.ResponseWriter, r *http.Request) {
+	address := f.target()
+	if hostOf(address) == "" {
+		f.back(w, r)
+		return
+	}
+	access, err := cloudflare.NewAccess(r.PostFormValue("equipe"), r.PostFormValue("aud"))
+	if err != nil {
+		v := f.view(3)
+		v.Team, v.AUD = r.PostFormValue("equipe"), r.PostFormValue("aud")
+		f.accessPage(w, r, http.StatusBadRequest, sentence(err.Error()), v)
+		return
+	}
+	f.keep(w, r, address, access)
+}
+
+func (f *addressFlow) keep(w http.ResponseWriter, r *http.Request, address string, access cloudflare.Access) {
+	external := store.Setting(f.s.DB, keyExternal) != ""
+	if f.only {
+		external = false
+		f.s.Host.AddressCancelled() // Un changement d'adresse commencé est abandonné.
+	}
+	if f.await(w, r, address, external, &access) {
+		f.next(w, r, address)
+	}
+}
+
+// await enregistre une adresse à vérifier, et ce qui garde son administration (nil : pas encore choisi).
+func (f *addressFlow) await(w http.ResponseWriter, r *http.Request, address string, external bool, access *cloudflare.Access) bool {
+	ext, guard := "", ""
+	if external {
+		ext = "1"
+	}
+	if access != nil {
+		b, _ := json.Marshal(access) // Deux textes : jamais d'erreur.
+		guard = string(b)
+	}
+	err := f.s.DB.Tx(func(tx *sql.Tx) error {
+		return errors.Join(store.SetSetting(tx, KeyPending, address), store.SetSetting(tx, keyExternal, ext), store.SetSetting(tx, keySeen, ""), store.SetSetting(tx, keyAccessPending, guard))
+	})
+	if err != nil {
+		f.s.Log.Error("adresse", "erreur", err.Error())
+		f.show(w, r, http.StatusServiceUnavailable, "Erreur interne : réessayez.")
+		return false
+	}
+	return true
+}
+
 func (f *addressFlow) clear() {
-	for _, k := range []string{KeyPending, keyExternal, keySeen} {
+	for _, k := range []string{KeyPending, keyExternal, keySeen, keyAccessPending} {
 		if err := store.SetSetting(f.s.DB, k, ""); err != nil {
 			f.s.Log.Error("adresse", "erreur", err.Error())
 		}
@@ -371,7 +522,9 @@ func (f *addressFlow) clear() {
 }
 
 func (f *addressFlow) existing(w http.ResponseWriter, r *http.Request) {
-	f.await(w, r, waiting, true)
+	if f.await(w, r, waiting, true, nil) {
+		f.back(w, r)
+	}
 }
 
 func (f *addressFlow) confirm(w http.ResponseWriter, r *http.Request) {
@@ -381,7 +534,9 @@ func (f *addressFlow) confirm(w http.ResponseWriter, r *http.Request) {
 		f.show(w, r, http.StatusConflict, "L'adresse détectée a changé : vérifiez-la.")
 		return
 	}
-	f.await(w, r, "https://"+seen, true)
+	if f.await(w, r, "https://"+seen, true, nil) {
+		f.back(w, r)
+	}
 }
 
 func (f *addressFlow) cancel(w http.ResponseWriter, r *http.Request) {
@@ -397,31 +552,40 @@ func (f *addressFlow) verify(w http.ResponseWriter, r *http.Request) {
 		f.back(w, r)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 55*time.Second)
+	access, ok := readAccess(s.DB, keyAccessPending)
+	if !ok || f.only && address != s.Address() {
+		f.back(w, r)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 75*time.Second)
 	defer cancel()
-	if err := s.Host.Verify(ctx, address); err != nil {
+	if err := s.Host.Verify(ctx, address, access); err != nil {
 		f.show(w, r, http.StatusBadGateway, sentence(err.Error()))
 		return
 	}
-	first := !s.Installed()
+	first, moved := !s.Installed(), address != s.Address()
 	external := store.Setting(s.DB, keyExternal) != ""
 	now := strconv.FormatInt(s.Now().Unix(), 10)
 	err := s.DB.Tx(func(tx *sql.Tx) error {
 		if store.Setting(tx, KeyPending) != address {
 			return errors.New("l'adresse a changé pendant la vérification")
 		}
-		for k, v := range map[string]string{KeyAddress: address, KeyAddressed: now, KeyPending: "", keyExternal: "", keySeen: ""} {
+		set := map[string]string{KeyAddress: address, KeyPending: "", keyExternal: "", keySeen: "", keyAccess: store.Setting(tx, keyAccessPending), keyAccessPending: "", KeyPassword: "", "code_hash": ""}
+		if guard, ok := readAccess(tx, keyAccessPending); !ok || guard != access {
+			return errors.New("la connexion a changé pendant la vérification")
+		}
+		if moved {
+			set[KeyAddressed] = now
+		}
+		if first {
+			set[KeyInstalled] = now
+		}
+		for k, v := range set {
 			if err := store.SetSetting(tx, k, v); err != nil {
 				return err
 			}
 		}
-		if !first {
-			return nil
-		}
-		if err := errors.Join(store.SetSetting(tx, KeyInstalled, now), store.SetSetting(tx, "code_hash", "")); err != nil {
-			return err
-		}
-		_, err := tx.Exec("DELETE FROM sessions")
+		_, err := tx.Exec("DELETE FROM sessions") // Tout le monde repasse par Cloudflare.
 		return err
 	})
 	if err != nil {
@@ -429,10 +593,13 @@ func (f *addressFlow) verify(w http.ResponseWriter, r *http.Request) {
 		f.show(w, r, http.StatusServiceUnavailable, "L'adresse n'a pas pu être enregistrée : réessayez.")
 		return
 	}
-	s.Log.Info("adresse publique enregistrée", "adresse", address)
-	s.Host.AddressConfirmed(address, external)
+	s.Log.Info("administration reliée à Cloudflare", "équipe", access.Team)
+	if moved {
+		s.Log.Info("adresse publique enregistrée", "adresse", address)
+		s.Host.AddressConfirmed(address, external)
+	}
 	v := f.view(5)
-	v.Current = address
+	v.Current, v.Only = address, !moved
 	s.render(w, r, http.StatusOK, "adresse-fin", View{Title: "C'est prêt", Data: v})
 	if first {
 		s.Host.Finished()

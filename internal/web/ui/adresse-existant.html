@@ -1,5 +1,5 @@
 {{define "content"}}{{with .Data}}
-{{if not .Settings}}<ol class="steps"><li class="done">Code</li><li class="done">Compte</li><li class="now">Adresse</li><li>Vérification</li></ol>{{end}}
+{{if not .Settings}}<ol class="steps"><li class="done">Code</li><li class="now">Adresse</li><li>Connexion</li><li>Vérification</li></ol>{{end}}
 {{if .Seen}}<section class="card"><h2>Adresse détectée</h2>
 <p>Une visite vient d'arriver par <strong>{{.Seen}}</strong>. Est-ce bien l'adresse du relais ?</p>
 <form method="post" action="{{.Base}}/confirmer"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="domaine" value="{{.Seen}}"><button>Oui, utiliser {{.Seen}}</button></form>

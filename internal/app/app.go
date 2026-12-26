@@ -31,7 +31,7 @@ import (
 
 // Version du logiciel. L'augmenter sur la branche main publie une nouvelle version, que les
 // relais installés prennent tout seuls (voir .github/workflows/ci.yml).
-const Version = "1.2.0"
+const Version = "1.3.0"
 
 const keyTunnel = "tunnel" // tunnel définitif géré par le relais, chiffré
 
@@ -44,6 +44,7 @@ type Options struct {
 	Cloudflared  string
 	Out          io.Writer // journaux
 	Cloudflare   string    // adresses extérieures
+	AccessKeys   string    // clés de Cloudflare Access (” : celles de l'équipe)
 	DoH          []string
 	EdgePort     string
 	RootCAs      *x509.CertPool
@@ -94,6 +95,7 @@ type App struct {
 	relay *relay.Service
 	web   *web.Server
 	cf    *cloudflare.Client
+	gate  *cloudflare.Gate
 	main  net.Listener
 
 	mu        sync.Mutex
@@ -128,6 +130,7 @@ func Start(o Options) (*App, error) {
 		return fail(err)
 	}
 	a.cf = cloudflare.New(o.Cloudflare)
+	a.gate = &cloudflare.Gate{Base: o.AccessKeys}
 	a.relay, err = relay.New(relay.Options{
 		DB: a.db, Vault: a.vault, Log: a.log, Now: time.Now, AE: aliexpress.New(o.AliExpress, time.Now), CJ: cj.New(o.CJ),
 		Timing: o.Timing, TelegramBase: o.Telegram, AllowHTTPShops: o.HTTPShops,
@@ -137,7 +140,7 @@ func Start(o Options) (*App, error) {
 	if err != nil {
 		return fail(err)
 	}
-	if a.web, err = web.New(&web.Server{Relay: a.relay, DB: a.db, Vault: a.vault, Log: a.log, Host: a}); err != nil {
+	if a.web, err = web.New(&web.Server{Relay: a.relay, DB: a.db, Vault: a.vault, Log: a.log, Host: a, Gate: a.gate}); err != nil {
 		return fail(err)
 	}
 	if a.main, err = net.Listen("tcp", o.Listen); err != nil {
@@ -253,6 +256,11 @@ func (a *App) Zones(ctx context.Context, token string) ([]cloudflare.Zone, error
 	return a.cf.Zones(ctx, token)
 }
 
+// Protect : voir web.Host.
+func (a *App) Protect(ctx context.Context, token string, z cloudflare.Zone, host, email string) (cloudflare.Access, error) {
+	return a.cf.Protect(ctx, token, z, host, email)
+}
+
 // CreateTunnel : voir web.Host.
 func (a *App) CreateTunnel(ctx context.Context, token string, z cloudflare.Zone, host string) (string, error) {
 	a.mu.Lock()
@@ -363,7 +371,7 @@ func (a *App) release(address string) {
 			return
 		}
 		m.run.Stop()
-		err := a.verify(context.Background(), address, min(a.o.VerifyFor, 20*time.Second))
+		err := a.verify(context.Background(), address, nil, min(a.o.VerifyFor, 20*time.Second))
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		if a.active != m || a.closing {
