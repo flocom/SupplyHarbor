@@ -11,6 +11,10 @@
 <div class="card"><h2>Sauvegardes</h2><p>Une par jour, les 7 dernières sont gardées sur le serveur.</p>
 {{if .Backups}}<ul>{{range .Backups}}<li>{{.}}</li>{{end}}</ul>{{else}}<p class="soft">Aucune pour l'instant.</p>{{end}}
 <form method="post" action="/admin/reglages/sauvegarde"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="quiet">Sauvegarder maintenant</button></form></div>
+<div class="card"><h2>Mises à jour</h2><p>Version installée : <strong>{{.Version}}</strong> <span class="tag{{if not .Manual}} ok{{end}}">{{if .Manual}}Manuel{{else}}Automatique{{end}}</span></p>
+<p>{{if .Manual}}Le relais ne change de version que si vous le demandez.{{else}}Le relais cherche une nouvelle version chaque heure. Il termine les achats en cours, puis redémarre en quelques secondes.{{end}} Si une version ne démarre pas, il revient à la précédente.</p>
+<div class="row actions"><form method="post" action="/admin/reglages/maj/maintenant"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="quiet">Chercher maintenant</button></form>
+<form method="post" action="/admin/reglages/maj"><input type="hidden" name="csrf" value="{{$csrf}}">{{if .Manual}}<button>Activer l'automatique</button>{{else}}<input type="hidden" name="off" value="1"><button class="quiet">Passer en manuel</button>{{end}}</form></div></div>
 <div class="card"><h2>Alertes Telegram</h2><p>Facultatif. Le relais envoie seulement des messages : un robot déjà utilisé par une boutique convient.</p>
 <form method="post" action="/admin/reglages/telegram"><input type="hidden" name="csrf" value="{{$csrf}}">
 <label>Jeton du robot <small>{{if .Telegram}}Déjà enregistré. Laissez vide pour le garder.{{else}}Donné par @BotFather.{{end}}</small><input type="password" name="token" autocomplete="off"{{if not .Telegram}} required{{end}}></label>
@@ -27,4 +31,4 @@
 <label>Nouveau mot de passe <small>Au moins {{.MinLength}} caractères. Les autres sessions seront fermées.</small><input type="password" name="new_password" autocomplete="new-password" minlength="{{.MinLength}}" required></label>
 <label>Encore une fois<input type="password" name="new_password2" autocomplete="new-password" minlength="{{.MinLength}}" required></label>
 <button>Changer</button></form>
-<p class="soft">SupplyHarbor {{.Version}}</p>{{end}}{{end}}
+{{end}}{{end}}

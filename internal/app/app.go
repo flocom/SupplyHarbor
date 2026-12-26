@@ -24,12 +24,14 @@ import (
 	"github.com/flocom/supplyharbor/internal/relay"
 	"github.com/flocom/supplyharbor/internal/store"
 	"github.com/flocom/supplyharbor/internal/tunnel"
+	"github.com/flocom/supplyharbor/internal/update"
 	"github.com/flocom/supplyharbor/internal/vault"
 	"github.com/flocom/supplyharbor/internal/web"
 )
 
-// Version du logiciel.
-const Version = "1.0.0"
+// Version du logiciel. L'augmenter sur la branche main publie une nouvelle version, que les
+// relais installés prennent tout seuls (voir .github/workflows/ci.yml).
+const Version = "1.1.0"
 
 const keyTunnel = "tunnel" // tunnel définitif géré par le relais, chiffré
 
@@ -57,6 +59,9 @@ type Options struct {
 	VerifyEvery  time.Duration
 	DrainFor     time.Duration
 	TunnelRetry  time.Duration // délai de relance de cloudflared (0 : défaut)
+	UpdateBase   string        // publication des nouvelles versions (” : pas de mise à jour)
+	UpdateFirst  time.Duration // première recherche après le démarrage
+	UpdateEvery  time.Duration
 	LogThreshold slog.Level
 }
 
@@ -69,6 +74,7 @@ func Defaults() Options {
 		AliExpress: aliexpress.Gateway, CJ: cj.Base, Timing: relay.DefaultTiming(),
 		TempLife: time.Hour, URLWait: 40 * time.Second, CloseDelay: 8 * time.Second,
 		VerifyFor: 50 * time.Second, VerifyEvery: 3 * time.Second, DrainFor: 70 * time.Second,
+		UpdateBase: updateBase, UpdateFirst: 2 * time.Minute, UpdateEvery: time.Hour,
 	}
 }
 
@@ -97,11 +103,13 @@ type App struct {
 	closing   bool
 	later     sync.WaitGroup // fermetures différées
 	stop      chan struct{}
+	next      chan update.Release // version prête à être lancée
+	updating  sync.Mutex
 }
 
 // Start prépare le relais et ouvre ses écouteurs. Run le fait ensuite travailler.
 func Start(o Options) (*App, error) {
-	a := &App{o: o, log: slog.New(slog.NewTextHandler(o.Out, &slog.HandlerOptions{Level: o.LogThreshold})), stop: make(chan struct{})}
+	a := &App{o: o, log: slog.New(slog.NewTextHandler(o.Out, &slog.HandlerOptions{Level: o.LogThreshold})), stop: make(chan struct{}), next: make(chan update.Release, 1)}
 	var err error
 	if a.lock, err = takeLock(o.Dir); err != nil {
 		return nil, err
@@ -142,6 +150,13 @@ func Start(o Options) (*App, error) {
 	if !a.web.Installed() {
 		a.openTemporary()
 	}
+	d := update.In(o.Dir)
+	if d.Confirm(Version) {
+		a.log.Info("mise à jour réussie", "version", Version)
+	}
+	if v := d.Failed(); v != "" {
+		a.relay.Alert("maj:"+v, "La version "+v+" n'a pas réussi à démarrer. Le relais est revenu tout seul à la version "+Version+" et attend la suivante.")
+	}
 	return a, nil
 }
 
@@ -159,10 +174,14 @@ func (a *App) Run(ctx context.Context) error {
 	jobs, stopJobs := context.WithCancel(context.Background())
 	worked := make(chan struct{})
 	go func() { a.relay.Run(jobs); close(worked) }()
+	go a.watchUpdates(jobs)
 
 	var err error
+	var next *update.Release
 	select {
 	case <-ctx.Done():
+	case r := <-a.next:
+		next = &r
 	case err = <-served:
 	}
 	a.log.Info("arrêt demandé : fin des appels en cours")
@@ -189,6 +208,11 @@ func (a *App) Run(ctx context.Context) error {
 	for _, m := range list {
 		if m != nil {
 			m.run.Stop()
+		}
+	}
+	if next != nil { // Plus rien n'écrit dans la base. Docker relance ensuite le conteneur.
+		if e := a.switchTo(*next); e != nil {
+			a.log.Error("mise à jour abandonnée", "erreur", e.Error())
 		}
 	}
 	if e := a.db.Close(); e != nil && err == nil {

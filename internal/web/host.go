@@ -31,4 +31,6 @@ type Host interface {
 	LocalService() string
 	// Version du logiciel.
 	Version() string
+	// UpdateNow cherche une nouvelle version et lance son installation. Elle rend le message à afficher.
+	UpdateNow(ctx context.Context) (string, error)
 }
