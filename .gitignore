@@ -1,0 +1,8 @@
+/supplyharbor
+/data/
+*.db
+*.db-wal
+*.db-shm
+cle-secrete.txt
+.env*
+.DS_Store
