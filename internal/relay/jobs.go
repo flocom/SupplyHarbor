@@ -35,6 +35,7 @@ func (s *Service) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			<-done
+			s.flushSaved()
 			return
 		case <-t.C:
 		case <-s.kick:
@@ -51,6 +52,7 @@ func (s *Service) job(fn func()) {
 
 // Upkeep fait une passe d'entretien.
 func (s *Service) Upkeep(ctx context.Context) {
+	s.flushSaved()
 	s.orphans()
 	s.lookups(ctx)
 	s.watchUncertain()
@@ -230,6 +232,7 @@ func (s *Service) purge() {
 		{"DELETE FROM nonces WHERE at < ?", now.Add(-2*clockSkew).Unix() - 60},
 		{"DELETE FROM errors WHERE at < ?", ago(30)},
 		{"DELETE FROM calls WHERE day < ?", now.AddDate(0, 0, -90).Format("2006-01-02")},
+		{"DELETE FROM saved WHERE day < ?", now.AddDate(0, 0, -90).Format("2006-01-02")},
 		{"DELETE FROM alerts WHERE created_at < ?", ago(180)},
 		{"DELETE FROM sessions WHERE created_at < ?", ago(30)},
 	}

@@ -49,7 +49,12 @@ type Request struct {
 // Spec est la règle d'une opération autorisée.
 type Spec struct {
 	Class Class
-	Cache bool
+	// TTL : durée pendant laquelle une bonne réponse ressert à toutes les boutiques du compte
+	// (0 : jamais gardée). Ni commande, ni solde, ni erreur.
+	TTL time.Duration
+	// Stale : au-delà de TTL, durée pendant laquelle elle peut encore dépanner si le fournisseur
+	// bloque ou ne répond pas.
+	Stale time.Duration
 }
 
 // Creds sont les secrets d'un appel.
@@ -145,7 +150,7 @@ type Supplier interface {
 	Result(numbers []string, reference, status string) []byte
 	// Reduce garde d'une réponse d'achat ce qui peut être conservé (aucune donnée client).
 	Reduce(body []byte) []byte
-	// Cacheable dit si une réponse OK mérite d'être gardée 30 minutes.
+	// Cacheable dit si une réponse OK mérite d'être gardée.
 	Cacheable(r Request, p Reply) bool
 }
 

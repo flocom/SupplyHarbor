@@ -1,10 +1,13 @@
 {{define "content"}}{{$csrf := .CSRF}}{{with .Data}}{{$d := .}}
-{{if .Shops}}<div class="grid">{{range .Shops}}<div class="card"><div class="row between"><h3><a href="/admin/boutiques/{{.ID}}">{{.Name}}</a></h3><span class="tag">{{.Code}}</span></div>
-<dl><dt>Liaison</dt><dd>{{if .KeyID}}active depuis le {{date .KeyAt}}{{else}}<span class="tag warn">À créer</span>{{end}}</dd>
-<dt>Achats</dt><dd>{{if .Purchases}}<span class="tag ok">Activés</span>{{else}}<span class="tag">Désactivés</span>{{end}}</dd>
-<dt>AliExpress</dt><dd>{{if .AEAccount}}{{$d.Account .AEAccount}}{{else}}—{{end}}</dd>
-<dt>CJ</dt><dd>{{if .CJAccount}}{{$d.Account .CJAccount}} <small>{{if .RealMode}}mode réel{{else}}mode d'essai{{end}}</small>{{else}}—{{end}}</dd></dl></div>{{end}}</div>{{end}}
-<details class="card"{{if not .Shops}} open{{end}}><summary>Ajouter une boutique</summary>
+{{if .Shops}}<div class="card"><p class="soft">{{plural (len .Shops) "boutique" "boutiques"}}. <a href="#ajouter">Ajouter une boutique</a></p>
+<table class="cards"><thead><tr><th>Boutique</th><th>Code</th><th>Liaison</th><th>Achats</th><th>AliExpress</th><th>CJ</th></tr></thead><tbody>
+{{range .Shops}}<tr><td data-l="Boutique"><a href="/admin/boutiques/{{.ID}}">{{.Name}}</a></td><td data-l="Code">{{.Code}}</td>
+<td data-l="Liaison">{{if .KeyID}}<span class="tag ok">Active</span>{{else}}<span class="tag warn">À créer</span>{{end}}</td>
+<td data-l="Achats">{{if .Purchases}}<span class="tag ok">Activés</span>{{else}}<span class="tag">Désactivés</span>{{end}}</td>
+<td data-l="AliExpress">{{if .AEAccount}}{{$d.Account .AEAccount}}{{else}}—{{end}}</td>
+<td data-l="CJ">{{if .CJAccount}}{{$d.Account .CJAccount}} <small>{{if .RealMode}}mode réel{{else}}mode d'essai{{end}}</small>{{else}}—{{end}}</td></tr>{{end}}
+</tbody></table></div>{{end}}
+<details class="card" id="ajouter"{{if not .Shops}} open{{end}}><summary>Ajouter une boutique</summary>
 <form method="post" action="/admin/boutiques"><input type="hidden" name="csrf" value="{{$csrf}}">
 <label>Nom<input name="name" maxlength="60" required></label>
 <label>Code court <small>2 à 8 lettres ou chiffres. Il est ajouté devant chaque numéro de commande envoyé aux fournisseurs : il est donc définitif.</small><input name="code" maxlength="8" pattern="[A-Za-z0-9]{2,8}" autocapitalize="characters" required></label>

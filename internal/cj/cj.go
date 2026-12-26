@@ -34,18 +34,18 @@ const (
 )
 
 var allowed = map[string]supplier.Spec{
-	"GET product/listV2":                {Class: supplier.Search},
-	"GET product/query":                 {Class: supplier.Product, Cache: true},
-	"GET product/getCategory":           {Class: supplier.Product},
-	"GET product/variant/query":         {Class: supplier.Product, Cache: true},
-	"GET product/variant/queryByVid":    {Class: supplier.Product, Cache: true},
-	"GET product/stock/queryByVid":      {Class: supplier.Product},
+	"GET product/listV2":                {Class: supplier.Search, TTL: 30 * time.Minute, Stale: 2 * time.Hour},
+	"GET product/query":                 {Class: supplier.Product, TTL: 30 * time.Minute, Stale: 2 * time.Hour},
+	"GET product/getCategory":           {Class: supplier.Product, TTL: 24 * time.Hour, Stale: 7 * 24 * time.Hour},
+	"GET product/variant/query":         {Class: supplier.Product, TTL: 30 * time.Minute, Stale: 2 * time.Hour},
+	"GET product/variant/queryByVid":    {Class: supplier.Product, TTL: 30 * time.Minute, Stale: 2 * time.Hour},
+	"GET product/stock/queryByVid":      {Class: supplier.Product, TTL: 5 * time.Minute}, // Jamais périmé : une boutique vendrait ce qui n'existe plus.
 	OpOrder:                             {Class: supplier.Tracking},
 	OpBalance:                           {Class: supplier.Product},
-	OpSettings:                          {Class: supplier.Product},
+	OpSettings:                          {Class: supplier.Product, TTL: time.Hour},
 	"POST product/addToMyProduct":       {Class: supplier.Action},
-	"POST logistic/freightCalculate":    {Class: supplier.Freight, Cache: true},
-	"POST logistic/freightCalculateTip": {Class: supplier.Freight, Cache: true},
+	"POST logistic/freightCalculate":    {Class: supplier.Freight, TTL: 30 * time.Minute, Stale: 2 * time.Hour},
+	"POST logistic/freightCalculateTip": {Class: supplier.Freight, TTL: 30 * time.Minute, Stale: 2 * time.Hour},
 	OpCreate:                            {Class: supplier.Purchase},
 }
 

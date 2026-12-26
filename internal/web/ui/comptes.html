@@ -42,4 +42,4 @@
 <dl>{{if .AppName}}<dt>Application</dt><dd>{{.AppName}}</dd>{{end}}{{if .ExtLabel}}<dt>Compte</dt><dd>{{.ExtLabel}}</dd>{{end}}
 {{if .Limit}}<dt>À reconnecter avant</dt><dd>{{if .Soon}}<span class="tag bad">{{date .Limit}}</span>{{else}}{{date .Limit}}{{end}}</dd>{{end}}
 {{if ge .PointsLeft 0}}<dt>Points</dt><dd>{{if .LowPoints}}<span class="tag warn">{{.PointsLeft}} / {{.PointsTotal}}</span>{{else}}{{.PointsLeft}}{{if .PointsTotal}} / {{.PointsTotal}}{{end}}{{end}}</dd>{{end}}
-<dt>Boutiques</dt><dd>{{range $i, $n := .Shops}}{{if $i}}, {{end}}{{$n}}{{else}}aucune{{end}}</dd></dl></div>{{end}}
+<dt>Boutiques</dt><dd>{{if gt (len .Shops) 5}}{{len .Shops}} boutiques{{else}}{{range $i, $n := .Shops}}{{if $i}}, {{end}}{{$n}}{{else}}aucune{{end}}{{end}}</dd></dl></div>{{end}}

@@ -40,6 +40,8 @@ type pauseRow struct {
 
 type activityData struct {
 	*names
+	Days   []relay.CallRow
+	Day    string // jour détaillé
 	Calls  []relay.CallRow
 	Errors []relay.ErrorRow
 	Pauses []pauseRow
@@ -149,7 +151,17 @@ func (hooksData) Hook(state string) label {
 func (s *Server) activity(w http.ResponseWriter, r *http.Request) {
 	d := activityData{names: s.names()}
 	var err error
-	if d.Calls, err = s.Relay.CallsByDay(14); err == nil {
+	if d.Days, err = s.Relay.Calls("", 14); err == nil {
+		for _, x := range d.Days { // Le jour demandé s'il existe, sinon le plus récent.
+			if d.Day == "" || x.Day == r.URL.Query().Get("jour") {
+				d.Day = x.Day
+			}
+		}
+	}
+	if err == nil && d.Day != "" {
+		d.Calls, err = s.Relay.Calls(d.Day, 0)
+	}
+	if err == nil {
 		d.Errors, err = s.Relay.Errors(100)
 	}
 	accounts, err2 := s.Relay.Accounts("")

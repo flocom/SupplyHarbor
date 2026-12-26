@@ -729,15 +729,22 @@ func (s *Service) once(ctx context.Context, a *Account, req supplier.Request) (s
 
 // CallRow est un compteur d'appels.
 type CallRow struct {
-	Day, Op            string
-	Account, Shop      int64
-	N, Errors, Limited int64
+	Day                       string
+	Account, Shop             int64
+	N, Saved, Errors, Limited int64
 }
 
-// CallsByDay additionne les appels par jour, compte et boutique.
-func (s *Service) CallsByDay(days int) ([]CallRow, error) {
-	since := s.Now().In(s.Zone()).AddDate(0, 0, 1-days).Format("2006-01-02")
-	rows, err := s.DB.Query("SELECT day, account_id, shop_id, sum(n), sum(errors), sum(limited) FROM calls WHERE day >= ? GROUP BY day, account_id, shop_id ORDER BY day DESC, sum(n) DESC", since)
+// Calls additionne les appels et ceux que le relais a évités. Sans jour : un total par jour, sur
+// « days » jours. Avec un jour : le détail par compte et par boutique.
+func (s *Service) Calls(day string, days int) ([]CallRow, error) {
+	from, to, cols := day, day, "account_id, shop_id"
+	if day == "" {
+		from, to, cols = s.Now().In(s.Zone()).AddDate(0, 0, 1-days).Format("2006-01-02"), "9999", "0, 0"
+	}
+	rows, err := s.DB.Query(`SELECT day, `+cols+`, sum(n), sum(saved), sum(errors), sum(limited) FROM (
+		SELECT day, account_id, shop_id, n, 0 AS saved, errors, limited FROM calls WHERE day BETWEEN ? AND ?
+		UNION ALL SELECT day, account_id, shop_id, 0, n, 0, 0 FROM saved WHERE day BETWEEN ? AND ?)
+		GROUP BY 1, 2, 3 ORDER BY 1 DESC, 4 DESC, 5 DESC`, from, to, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -745,7 +752,7 @@ func (s *Service) CallsByDay(days int) ([]CallRow, error) {
 	var out []CallRow
 	for rows.Next() {
 		var c CallRow
-		if err := rows.Scan(&c.Day, &c.Account, &c.Shop, &c.N, &c.Errors, &c.Limited); err != nil {
+		if err := rows.Scan(&c.Day, &c.Account, &c.Shop, &c.N, &c.Saved, &c.Errors, &c.Limited); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -779,12 +786,12 @@ func (s *Service) Errors(limit int) ([]ErrorRow, error) {
 }
 
 // Counts résume ce qui demande une action.
-type Counts struct{ Uncertain, Unassigned, Failed, OrdersToday, CallsToday int }
+type Counts struct{ Uncertain, Unassigned, Failed, OrdersToday, CallsToday, SavedToday int }
 
 // Counts compte ce qui attend l'administrateur.
 func (s *Service) Counts() (c Counts, err error) {
 	err = s.DB.QueryRow(`SELECT (SELECT count(*) FROM orders WHERE state='incertaine'), (SELECT count(*) FROM webhooks WHERE state='unassigned'),
-		(SELECT count(*) FROM webhooks WHERE state='failed'), (SELECT count(*) FROM orders WHERE day=? AND state IN ('creee','payee') AND imported=0), (SELECT COALESCE(sum(n),0) FROM calls WHERE day=?)`, s.Day(), s.Day()).
-		Scan(&c.Uncertain, &c.Unassigned, &c.Failed, &c.OrdersToday, &c.CallsToday)
+		(SELECT count(*) FROM webhooks WHERE state='failed'), (SELECT count(*) FROM orders WHERE day=? AND state IN ('creee','payee') AND imported=0), (SELECT COALESCE(sum(n),0) FROM calls WHERE day=?), (SELECT COALESCE(sum(n),0) FROM saved WHERE day=?)`, s.Day(), s.Day(), s.Day()).
+		Scan(&c.Uncertain, &c.Unassigned, &c.Failed, &c.OrdersToday, &c.CallsToday, &c.SavedToday)
 	return c, err
 }

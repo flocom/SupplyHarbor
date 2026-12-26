@@ -7,7 +7,7 @@
 <a class="card stat" href="/admin/commandes?etat=incertaine"><strong>{{.Counts.Uncertain}}</strong>{{if .Counts.Uncertain}}<span class="tag bad">À vérifier</span> {{end}}commande(s) incertaine(s)</a>
 <a class="card stat" href="/admin/webhooks"><strong>{{.Counts.Unassigned}}</strong>{{if .Counts.Unassigned}}<span class="tag bad">À attribuer</span> {{end}}message(s) CJ sans boutique</a>
 <a class="card stat" href="/admin/webhooks"><strong>{{.Counts.Failed}}</strong>{{if .Counts.Failed}}<span class="tag bad">À relancer</span> {{end}}message(s) CJ non transmis</a>
-<div class="card stat"><strong>{{.Counts.OrdersToday}}</strong>commande(s) aujourd'hui<small>{{.Counts.CallsToday}} appel(s) aux fournisseurs</small></div>
+<div class="card stat"><strong>{{.Counts.OrdersToday}}</strong>commande(s) aujourd'hui<small>{{.Counts.CallsToday}} appel(s) aux fournisseurs, {{.Counts.SavedToday}} évité(s)</small></div>
 </div>
 {{if not .Stopped}}<div class="card row between"><div><h2>Arrêt d'urgence</h2><p>Bloque tout de suite les achats de toutes les boutiques. Les lectures et le suivi continuent.</p></div>
 <form method="post" action="/admin/arret" data-confirm="Bloquer tous les achats, pour toutes les boutiques ?"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="on" value="1"><button class="danger">Arrêter tous les achats</button></form></div>{{end}}
@@ -20,6 +20,6 @@
 <h2>État du relais</h2>
 <div class="card"><p><span class="tag {{.Tunnel.Class}}">{{.Tunnel.Text}}</span> {{.Address}}</p>
 {{if .Accounts}}<table class="cards"><thead><tr><th>Compte</th><th>Fournisseur</th><th>État</th><th>Boutiques</th></tr></thead><tbody>
-{{range .Accounts}}{{$t := .Tag}}<tr><td data-l="Compte"><a href="/admin/comptes/{{.ID}}">{{.Name}}</a></td><td data-l="Fournisseur">{{supplier .Supplier}}</td><td data-l="État"><span class="tag {{$t.Class}}">{{$t.Text}}</span></td><td data-l="Boutiques">{{range $i, $n := .Shops}}{{if $i}}, {{end}}{{$n}}{{else}}—{{end}}</td></tr>{{end}}
+{{range .Accounts}}{{$t := .Tag}}<tr><td data-l="Compte"><a href="/admin/comptes/{{.ID}}">{{.Name}}</a></td><td data-l="Fournisseur">{{supplier .Supplier}}</td><td data-l="État"><span class="tag {{$t.Class}}">{{$t.Text}}</span></td><td data-l="Boutiques">{{if gt (len .Shops) 5}}{{len .Shops}} boutiques{{else}}{{range $i, $n := .Shops}}{{if $i}}, {{end}}{{$n}}{{else}}—{{end}}{{end}}</td></tr>{{end}}
 </tbody></table>{{end}}</div>
 {{end}}{{end}}

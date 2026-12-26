@@ -161,6 +161,9 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, shop *relay.Shop
 	if ans.Cached {
 		h.Set("X-SH-Cached", "true")
 	}
+	if ans.Stale {
+		h.Set("X-SH-Stale", "true")
+	}
 	if ans.Status < 200 || ans.Status > 599 {
 		ans.Status = http.StatusOK
 	}

@@ -51,6 +51,10 @@ Supplier APIs are designed for one store. Running several stores raises the same
 - **CJ Dropshipping API v2.** Orders, stock, freight, tracking, balance and API points.
 - **Rate-limit handling.** Purchases go first, then customers at checkout, tracking, freight, products
   and search.
+- **Fewer API calls.** Product, freight and search answers are shared between stores, and identical
+  requests are merged. The admin panel shows how many calls were avoided.
+- **Outage cushion.** If a supplier blocks or fails, stores get a recent answer instead of an error.
+  Orders, balances and old stock levels are never served this way.
 - **Purchase safety.** Daily caps by store and by account, an emergency stop, and CJ sandbox mode by default.
 - **Signed webhooks.** Deduplicated, forwarded to the right store and retried five times over about 15 hours.
 - **Admin panel.** Orders, accounts, stores, errors, pauses and webhooks, readable on a phone. The
@@ -155,6 +159,18 @@ authorized buyer accounts. Each store is linked to the buyer account you choose.
 
 Yes. Each store has its own code, added in front of its order numbers, so two stores can both have an
 order 1001. Webhooks from CJ are forwarded to the store that placed the order.
+
+### How many WooCommerce stores can it handle?
+
+Dozens. The test suite runs 60 stores on five supplier accounts at the same time. The real limit is the
+supplier's own rate: a second AliExpress app or a higher CJ level raises it. Each store uses one account
+per supplier; different stores can use different accounts.
+
+### How does it reduce AliExpress and CJ API usage?
+
+A product or freight answer is kept for 30 minutes and serves every store on the same account. Searches are
+kept too, and CJ categories for a day. Identical requests sent at the same moment become one call. Orders and
+balances are always read live.
 
 ### How many CJ Dropshipping accounts can I use on one server?
 
