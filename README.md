@@ -52,7 +52,7 @@ Supplier APIs are designed for one store. Running several stores raises the same
 - **Rate-limit handling.** Purchases go first, then customers at checkout, tracking, freight, products
   and search.
 - **Purchase safety.** Daily caps by store and by account, an emergency stop, and CJ sandbox mode by default.
-- **Signed webhooks.** Deduplicated, forwarded to the right store and retried for up to 12 hours.
+- **Signed webhooks.** Deduplicated, forwarded to the right store and retried five times over about 15 hours.
 - **Admin panel.** Orders, accounts, stores, errors, pauses and webhooks, readable on a phone. The
   interface is in French.
 - **Built-in Cloudflare Tunnel.** Public HTTPS address without opening a port.

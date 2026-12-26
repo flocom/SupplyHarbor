@@ -1,8 +1,6 @@
 # Protocole entre une boutique et le relais
 
-Ce document sert à relier Encaisse (ou une autre extension) à SupplyHarbor. Il décrit les
-demandes signées, les réponses, les achats, les webhooks, puis la liste exacte des changements à
-faire dans Encaisse 1.3.16.
+Ce document sert à relier Encaisse, ou une autre extension, à SupplyHarbor. Il décrit le protocole.
 
 ## 1. Le code de liaison
 
