@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -257,6 +258,47 @@ type View struct {
 	Flash string
 	Error string
 	Data  any
+
+	Menu    [][]menuItem // rubriques ; vide pour une page seule
+	Stopped bool         // arrêt d'urgence en cours, rappelé sur chaque page
+}
+
+// Waiting additionne les pastilles, pour le bouton du menu sur téléphone.
+func (v View) Waiting() (n int) {
+	for _, sec := range v.Menu {
+		for _, x := range sec {
+			n += x.Badge
+		}
+	}
+	return n
+}
+
+// menuItem est une rubrique. Badge compte ce qui y attend l'administrateur.
+type menuItem struct {
+	ID, Href, Text string
+	Badge          int
+}
+
+var sections = [][]menuItem{
+	{{"accueil", "/admin", "Accueil", 0}, {"commandes", "/admin/commandes", "Commandes", 0}, {"webhooks", "/admin/webhooks", "Webhooks", 0}, {"activite", "/admin/activite", "Activité", 0}},
+	{{"boutiques", "/admin/boutiques", "Boutiques", 0}, {"comptes", "/admin/comptes", "Comptes", 0}, {"reglages", "/admin/reglages", "Réglages", 0}},
+}
+
+// menu prépare les rubriques et leurs pastilles.
+func (s *Server) menu() [][]menuItem {
+	c, err := s.Relay.Counts()
+	if err != nil {
+		s.Log.Error("menu", "erreur", err.Error()) // La page reste utile sans pastille.
+	}
+	badges := map[string]int{"commandes": c.Uncertain, "webhooks": c.Unassigned + c.Failed}
+	out := make([][]menuItem, len(sections))
+	for i, sec := range sections {
+		out[i] = slices.Clone(sec)
+		for j := range out[i] {
+			out[i][j].Badge = badges[out[i][j].ID]
+		}
+	}
+	return out
 }
 
 func (s *Server) parse() error {
@@ -287,7 +329,16 @@ func (s *Server) funcs() template.FuncMap {
 			}
 			return time.Unix(t, 0).In(s.Relay.Zone()).Format("02/01/2006 15:04")
 		},
+		"day": func(iso string) string {
+			if t, err := time.Parse("2006-01-02", iso); err == nil {
+				return t.Format("02/01/2006")
+			}
+			return iso
+		},
 		"money": relay.Money,
+		"icon":  icon,
+		"asset": asset,
+		"num":   thousands,
 		"plural": func(n int, one, many string) string {
 			if n > 1 {
 				return strconv.Itoa(n) + " " + many
@@ -313,6 +364,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page
 		if v.Flash == "" {
 			v.Flash = s.takeFlash(ses.hash)
 		}
+	}
+	if v.Nav != "" {
+		v.Menu, v.Stopped = s.menu(), s.Relay.Stopped()
 	}
 	var b bytes.Buffer
 	t := s.pages[page]

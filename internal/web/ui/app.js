@@ -34,9 +34,3 @@ for (const el of document.querySelectorAll('[data-poll]')) {
   };
   setTimeout(tick, 2500);
 }
-// Sur téléphone, la rubrique active reste visible dans la barre qui défile.
-{
-  const nav = document.querySelector('nav');
-  const on = nav && nav.querySelector('[aria-current]');
-  if (on) nav.scrollLeft = on.offsetLeft - nav.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2;
-}

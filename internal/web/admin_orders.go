@@ -45,6 +45,7 @@ type activityData struct {
 	Calls  []relay.CallRow
 	Errors []relay.ErrorRow
 	Pauses []pauseRow
+	Chart  chart
 }
 
 const orderLimit = 200
@@ -151,7 +152,7 @@ func (hooksData) Hook(state string) label {
 func (s *Server) activity(w http.ResponseWriter, r *http.Request) {
 	d := activityData{names: s.names()}
 	var err error
-	if d.Days, err = s.Relay.Calls("", 14); err == nil {
+	if d.Days, err = s.Relay.Calls("", chartDays); err == nil {
 		for _, x := range d.Days { // Le jour demandé s'il existe, sinon le plus récent.
 			if d.Day == "" || x.Day == r.URL.Query().Get("jour") {
 				d.Day = x.Day
@@ -169,6 +170,7 @@ func (s *Server) activity(w http.ResponseWriter, r *http.Request) {
 		s.broken(w, r, err)
 		return
 	}
+	d.Chart = newChart(d.Days, s.Now().In(s.Relay.Zone()), d.Day)
 	seen := map[string]bool{} // Une pause vaut pour toute l'application : une seule ligne.
 	for _, a := range accounts {
 		name := a.Name

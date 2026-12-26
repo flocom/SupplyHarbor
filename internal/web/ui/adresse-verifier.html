@@ -1,7 +1,7 @@
 {{define "content"}}{{with .Data}}
 {{if not (or .Settings .Only)}}<ol class="steps"><li class="done">Code</li><li class="done">Adresse</li><li class="done">Connexion</li><li class="now">Vérification</li></ol>{{end}}
-<section class="card"><p>{{if .Only}}Adresse{{else}}Nouvelle adresse{{end}} : <strong>{{.Pending}}</strong></p>
-<p>Le relais vérifie maintenant qu'elle répond depuis Internet et que Cloudflare garde bien l'administration. Cela peut prendre une minute : gardez cette page ouverte.</p>
+<section class="card"><p>{{if .Only}}Adresse{{else}}Nouvelle adresse{{end}} : <strong>{{.Pending}}</strong></p>
+<p>Le relais vérifie maintenant qu'elle répond depuis Internet et que Cloudflare garde bien l'administration. Cela peut prendre une minute : gardez cette page ouverte.</p>
 <form method="post" action="{{.Base}}/verifier"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Vérifier et enregistrer</button></form></section>
 <form method="post" action="{{.Base}}/annuler"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="quiet">{{if .Only}}Recommencer{{else}}Choisir une autre adresse{{end}}</button></form>
 {{end}}{{end}}

@@ -4,9 +4,9 @@
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <label>Sous-domaine<input name="sous_domaine" value="{{.Sub}}" required maxlength="100" autocapitalize="none" spellcheck="false"></label>
 <label>Domaine<select name="domaine" required>{{$z := .Zone}}{{range .Zones}}<option value="{{.ID}}"{{if eq .ID $z}} selected{{end}}>{{.Name}}{{if .AccountName}} ({{.AccountName}}){{end}}</option>{{end}}</select></label>
-<label>Votre e-mail<small>Cloudflare n'ouvrira l'administration qu'à cette adresse. Le plus simple : celle de votre compte Cloudflare.</small>
+<label>Votre e-mail<small>Cloudflare n'ouvrira l'administration qu'à cette adresse. Le plus simple : celle de votre compte Cloudflare.</small>
 <input type="email" name="email" value="{{.Email}}" required maxlength="254" autocomplete="email"></label>
-<p class="soft">Un enregistrement DNS qui existe déjà n'est jamais modifié : le relais vous demandera un autre nom.</p>
+<p class="soft">Un enregistrement DNS qui existe déjà n'est jamais modifié : le relais vous demandera un autre nom.</p>
 <button>Créer l'adresse et la protéger</button>
 </form>
 <form method="post" action="{{.Base}}/annuler"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="quiet">Revenir au choix</button></form>

@@ -1,21 +1,21 @@
 {{define "content"}}{{with .Data}}
-{{if .Settings}}<p>Adresse actuelle : <strong>{{.Current}}</strong></p>
-<div class="note warn"><strong>Avant de changer d'adresse, sachez que :</strong>
-<ul><li>dans AliExpress, il faudra remplacer l'adresse de retour de chaque application ;</li>
-<li>chaque boutique devra recevoir un nouveau code de liaison, car il contient l'adresse ;</li>
+{{if .Settings}}<p>Adresse actuelle : <strong>{{.Current}}</strong></p>
+<div class="note warn"><strong>Avant de changer d'adresse, sachez que :</strong>
+<ul><li>dans AliExpress, il faudra remplacer l'adresse de retour de chaque application ;</li>
+<li>chaque boutique devra recevoir un nouveau code de liaison, car il contient l'adresse ;</li>
 <li>les webhooks CJ sont réenregistrés tout seuls.</li></ul>
 L'adresse actuelle reste active tant que la nouvelle n'est pas vérifiée.</div>
 {{else}}<ol class="steps"><li class="done">Code</li><li class="now">Adresse</li><li>Connexion</li><li>Vérification</li></ol>
 <p>Choisissez l'adresse définitive du relais, par exemple <strong>supply.votredomaine.fr</strong>. AliExpress, CJ et vos boutiques l'utiliseront.</p>{{end}}
 <section class="card"><h2>Automatique <span class="tag ok">recommandé</span></h2>
-<p>Votre domaine est géré par Cloudflare : le relais crée tout seul le tunnel, la route, l'enregistrement DNS et la connexion protégée de l'administration.</p>
-<p class="soft">Cloudflare Zero Trust doit être activé sur votre compte (l'offre gratuite suffit) : ouvrez <a href="https://one.dash.cloudflare.com/" target="_blank" rel="noopener noreferrer">Zero Trust</a> une première fois et choisissez un nom d'équipe.</p>
-<p>1. <a href="{{.TokenURL}}" target="_blank" rel="noopener noreferrer">Ouvrez la page des jetons Cloudflare</a> et créez un jeton avec ces droits :</p>
+<p>Votre domaine est géré par Cloudflare : le relais crée tout seul le tunnel, la route, l'enregistrement DNS et la connexion protégée de l'administration.</p>
+<p class="soft">Cloudflare Zero Trust doit être activé sur votre compte (l'offre gratuite suffit) : ouvrez <a href="https://one.dash.cloudflare.com/" target="_blank" rel="noopener noreferrer">Zero Trust</a> une première fois et choisissez un nom d'équipe.</p>
+<p>1. <a href="{{.TokenURL}}" target="_blank" rel="noopener noreferrer">Ouvrez la page des jetons Cloudflare</a> et créez un jeton avec ces droits :</p>
 <ul><li>Compte → <strong>Cloudflare Tunnel</strong> → Modifier</li><li>Zone → <strong>DNS</strong> → Modifier</li><li>Zone → <strong>Zone</strong> → Lire (pour lister vos domaines)</li><li>Compte → <strong>Access: Apps and Policies</strong> → Modifier</li><li>Compte → <strong>Access: Organizations, Identity Providers, and Groups</strong> → Lire</li></ul>
-<p>Ressources : votre compte, et au moins le domaine à utiliser.</p>
+<p>Ressources : votre compte, et au moins le domaine à utiliser.</p>
 <form method="post" action="{{.Base}}/domaines">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
-<label>2. Collez le jeton ici<small>Il sert une seule fois. Il n'est jamais enregistré ; vous pourrez le supprimer chez Cloudflare juste après.</small>
+<label>2. Collez le jeton ici<small>Il sert une seule fois. Il n'est jamais enregistré ; vous pourrez le supprimer chez Cloudflare juste après.</small>
 <input type="password" name="jeton" required autocomplete="off" spellcheck="false"></label>
 <button>Lister mes domaines</button></form></section>
 <section class="card"><h2>J'ai déjà un tunnel</h2>

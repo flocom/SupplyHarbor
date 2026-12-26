@@ -1,7 +1,7 @@
 {{define "content"}}{{with .Data}}
-<p class="note ok">Le compte « {{.Name}} » est relié{{if .ExtLabel}} à l'acheteur AliExpress <strong>{{.ExtLabel}}</strong>{{end}}.</p>
+<p class="note ok">Le compte « {{.Name}} » est relié{{if .ExtLabel}} à l'acheteur AliExpress <strong>{{.ExtLabel}}</strong>{{end}}.</p>
 {{if not .ExtID}}<p class="note warn">AliExpress n'a pas dit quel acheteur est connecté. Vérifiez vous-même que c'est le bon.</p>{{end}}
-{{if .Disabled}}<p class="note warn">Ce compte est <strong>désactivé</strong> : AliExpress n'a pas confirmé à quelle demande il répondait. Si l'acheteur affiché est bien le vôtre, activez-le dans « Comptes ». Sinon, supprimez-le.</p>{{end}}
+{{if .Disabled}}<p class="note warn">Ce compte est <strong>désactivé</strong> : AliExpress n'a pas confirmé à quelle demande il répondait. Si l'acheteur affiché est bien le vôtre, activez-le dans « Comptes ». Sinon, supprimez-le.</p>{{end}}
 {{if .Deadline}}<p>À reconnecter avant le <strong>{{date .Deadline}}</strong>. Le relais vous préviendra 7, 3 et 1 jour avant.</p>{{end}}
 {{else}}<p>Aucun compte n'a été modifié.</p>{{end}}
 <p><a class="button" href="/admin/comptes">Retour aux comptes</a></p>{{end}}

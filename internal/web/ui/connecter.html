@@ -1,5 +1,5 @@
 {{define "content"}}{{with .Data}}<div class="card">
-<p>AliExpress va vous demander de vous connecter. Utilisez bien le compte acheteur prévu pour « {{.Name}} »{{if .Label}} : <strong>{{.Label}}</strong>{{end}}.</p>
+<p>AliExpress va vous demander de vous connecter. Utilisez bien le compte acheteur prévu pour « {{.Name}} »{{if .Label}} : <strong>{{.Label}}</strong>{{end}}.</p>
 <p>Restez dans ce navigateur. La demande est valable 15 minutes.</p>
 <p><a class="button" href="{{.URL}}" rel="noreferrer">Ouvrir AliExpress</a></p>
 <p><a href="/admin/comptes/{{.Back}}">Annuler</a></p></div>{{end}}{{end}}
