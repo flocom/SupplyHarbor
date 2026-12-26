@@ -83,6 +83,27 @@ func TestUpgradeFromFirstVersion(t *testing.T) {
 	}
 }
 
+// La sauvegarde du jour et celle demandée à la main peuvent tomber au même moment.
+func TestBackupsAtTheSameTime(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), File))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	out, errs := t.TempDir(), make(chan error, 8)
+	for range cap(errs) {
+		go func() {
+			_, err := db.Backup(context.Background(), out, "cle-de-test", time.Now(), 7)
+			errs <- err
+		}()
+	}
+	for range cap(errs) {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 func TestBackup(t *testing.T) {
 	dir := t.TempDir()
 	db := open(t, filepath.Join(dir, File))

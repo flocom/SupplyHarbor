@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite" // pilote SQLite en Go pur
@@ -38,7 +39,8 @@ CREATE TABLE saved (
 // DB est la base ouverte.
 type DB struct {
 	*sql.DB
-	Path string
+	Path   string
+	backup sync.Mutex // une sauvegarde à la fois : elles passent par le même fichier provisoire
 }
 
 // Q réunit *sql.DB et *sql.Tx.
@@ -134,6 +136,8 @@ const BackupKey = "cle_secrete"
 
 // Backup écrit une copie cohérente de la base, avec sa clé, et garde les « keep » dernières.
 func (s *DB) Backup(ctx context.Context, dir, secret string, now time.Time, keep int) (string, error) {
+	s.backup.Lock()
+	defer s.backup.Unlock()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
