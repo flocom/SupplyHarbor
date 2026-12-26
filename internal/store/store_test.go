@@ -62,6 +62,27 @@ func TestOpenAndMigrate(t *testing.T) {
 	}
 }
 
+// Une base de la version 1.0 garde ses données après la mise à jour.
+func TestUpgradeFromFirstVersion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), File)
+	all := migrations
+	migrations = all[:1]
+	db, err := Open(path)
+	migrations = all
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SetSetting(db, "adresse", "https://a.fr"); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	db = open(t, path)
+	var n int
+	if err := db.QueryRow("SELECT count(*) FROM saved").Scan(&n); err != nil || Setting(db, "adresse") != "https://a.fr" {
+		t.Fatal(err)
+	}
+}
+
 func TestBackup(t *testing.T) {
 	dir := t.TempDir()
 	db := open(t, filepath.Join(dir, File))

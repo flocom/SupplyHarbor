@@ -38,7 +38,7 @@ type Timing struct {
 	ReadTimeout     time.Duration
 	ReadBudget      time.Duration
 	PurchaseTimeout time.Duration
-	CacheTTL        time.Duration
+	DryPause        time.Duration // points CJ épuisés : attente avant de redemander la même opération
 	WebhookDelays   []time.Duration
 	WebhookTimeout  time.Duration
 	WebhookGrace    time.Duration // durée pendant laquelle CJ peut vérifier l'adresse sans signature
@@ -66,7 +66,7 @@ func DefaultTiming() Timing {
 		ReadTimeout:     25 * time.Second,
 		ReadBudget:      70 * time.Second,
 		PurchaseTimeout: 45 * time.Second,
-		CacheTTL:        30 * time.Minute,
+		DryPause:        5 * time.Minute,
 		WebhookDelays:   []time.Duration{time.Minute, 5 * time.Minute, 30 * time.Minute, 2 * time.Hour, 12 * time.Hour},
 		WebhookTimeout:  15 * time.Second,
 		WebhookGrace:    2 * time.Minute,
@@ -103,8 +103,10 @@ type Service struct {
 	queues   map[string]*queue.Queue
 	locks    map[int64]*sync.Mutex
 	tokenBad map[int64]time.Time // dernier échec de renouvellement
-	flights  map[string]*flight
-	flying   map[int64]bool // achats en cours dans ce processus
+	flights  map[string][]*flight
+	dry      map[string]time.Time // opérations sans points CJ (compte|opération → fin)
+	saved    map[saver]int        // appels économisés, pas encore écrits en base
+	flying   map[int64]bool       // achats en cours dans ce processus
 	hooking  map[int64]time.Time
 	sending  map[int64]bool // webhooks en cours d'envoi
 	kick     chan struct{}
@@ -132,8 +134,8 @@ func New(o Options) (*Service, error) {
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 		queues: map[string]*queue.Queue{}, locks: map[int64]*sync.Mutex{}, tokenBad: map[int64]time.Time{},
-		flights: map[string]*flight{}, flying: map[int64]bool{}, hooking: map[int64]time.Time{},
-		sending: map[int64]bool{}, kick: make(chan struct{}, 1),
+		flights: map[string][]*flight{}, flying: map[int64]bool{}, hooking: map[int64]time.Time{},
+		dry: map[string]time.Time{}, saved: map[saver]int{}, sending: map[int64]bool{}, kick: make(chan struct{}, 1),
 	}
 	if err := s.recoverOrders(); err != nil {
 		return nil, err

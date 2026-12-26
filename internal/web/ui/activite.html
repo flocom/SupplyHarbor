@@ -1,8 +1,13 @@
 {{define "content"}}{{with .Data}}{{$d := .}}
 {{if .Pauses}}<h2>Pauses en cours</h2>{{range .Pauses}}<p class="note warn">{{.Name}} : lectures en pause jusqu'au {{date .Until}}. Les achats et le suivi continuent.</p>{{end}}{{end}}
 <h2>Appels des 14 derniers jours</h2>
-{{if .Calls}}<div class="card"><table class="cards"><thead><tr><th>Jour</th><th>Compte</th><th>Boutique</th><th class="num">Appels</th><th class="num">Erreurs</th><th class="num">Bloqués</th></tr></thead><tbody>
-{{range .Calls}}<tr><td data-l="Jour">{{.Day}}</td><td data-l="Compte">{{$d.Account .Account}}</td><td data-l="Boutique">{{$d.Shop .Shop}}</td><td class="num" data-l="Appels">{{.N}}</td><td class="num" data-l="Erreurs">{{.Errors}}</td><td class="num" data-l="Bloqués">{{.Limited}}</td></tr>{{end}}
+{{if .Days}}<div class="card"><p class="soft">« Évités » : le relais avait déjà la réponse, aucun appel n'est parti chez le fournisseur.</p>
+<table class="cards"><thead><tr><th>Jour</th><th class="num">Appels</th><th class="num">Évités</th><th class="num">Erreurs</th><th class="num">Bloqués</th></tr></thead><tbody>
+{{range .Days}}<tr><td data-l="Jour"><a href="/admin/activite?jour={{.Day}}"{{if eq .Day $d.Day}} aria-current="true"{{end}}>{{.Day}}</a></td><td class="num" data-l="Appels">{{.N}}</td><td class="num" data-l="Évités">{{.Saved}}</td><td class="num" data-l="Erreurs">{{.Errors}}</td><td class="num" data-l="Bloqués">{{.Limited}}</td></tr>{{end}}
+</tbody></table></div>
+<h2>Détail du {{.Day}}</h2>
+<div class="card"><table class="cards"><thead><tr><th>Compte</th><th>Boutique</th><th class="num">Appels</th><th class="num">Évités</th><th class="num">Erreurs</th><th class="num">Bloqués</th></tr></thead><tbody>
+{{range .Calls}}<tr><td data-l="Compte">{{$d.Account .Account}}</td><td data-l="Boutique">{{$d.Shop .Shop}}</td><td class="num" data-l="Appels">{{.N}}</td><td class="num" data-l="Évités">{{.Saved}}</td><td class="num" data-l="Erreurs">{{.Errors}}</td><td class="num" data-l="Bloqués">{{.Limited}}</td></tr>{{end}}
 </tbody></table></div>{{else}}<p class="card">Aucun appel.</p>{{end}}
 <h2>Dernières erreurs</h2>
 {{if .Errors}}<div class="card"><table class="cards"><thead><tr><th>Date</th><th>Compte</th><th>Boutique</th><th>Opération</th><th>Code</th></tr></thead><tbody>

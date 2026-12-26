@@ -427,9 +427,14 @@ func (s *Service) Discard(id int64) error {
 	return err
 }
 
+// maxHooks : boutiques servies en même temps.
+const maxHooks = 24
+
 // deliver lance les transmissions dues. Une boutique hors ligne ne retarde pas les autres.
 func (s *Service) deliver(ctx context.Context) {
-	rows, err := s.DB.Query("SELECT id, shop_id FROM webhooks WHERE state='pending' AND next_at <= ? ORDER BY id LIMIT 100", s.Now().Unix())
+	// Quelques messages par boutique : une boutique hors ligne avec mille messages ne cache pas les autres.
+	rows, err := s.DB.Query(`SELECT id, shop_id FROM (SELECT id, shop_id, row_number() OVER (PARTITION BY shop_id ORDER BY id) AS place
+		FROM webhooks WHERE state='pending' AND next_at <= ?) WHERE place <= 20 ORDER BY id`, s.Now().Unix())
 	if err != nil {
 		s.Log.Error("webhooks", "erreur", err.Error())
 		return
@@ -444,7 +449,7 @@ func (s *Service) deliver(ctx context.Context) {
 	rows.Close()
 	for shop, ids := range byShop {
 		s.mu.Lock()
-		busy := s.sending[shop] || s.draining || len(s.sending) >= 8
+		busy := s.sending[shop] || s.draining || len(s.sending) >= maxHooks
 		if !busy {
 			s.sending[shop] = true
 			s.work.Add(1)
@@ -507,6 +512,10 @@ func (s *Service) deliverOne(ctx context.Context, shopID, id int64) bool {
 			name = shop.Name
 		}
 		s.Alert("webhook:"+itoa(shopID)+":"+s.Day(), "Un message CJ n'a pas pu être transmis à « "+name+" » ("+reason+"). Relancez-le dans « Webhooks » avant 7 jours.")
+	}
+	if err == nil && reason != "" { // Boutique hors ligne : inutile d'essayer aussitôt chacun de ses autres messages.
+		soon := now.Add(s.Timing.WebhookDelays[0]).Unix()
+		_, err = s.DB.Exec("UPDATE webhooks SET next_at=? WHERE shop_id=? AND state='pending' AND next_at < ?", soon, shopID, soon)
 	}
 	if err != nil {
 		s.internal(err)

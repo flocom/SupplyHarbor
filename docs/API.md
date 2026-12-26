@@ -167,9 +167,25 @@ Décrit les comptes de la boutique. Un fournisseur sans compte vaut `null`.
 
 | Champ | Effet |
 | --- | --- |
-| `fresh` | `true` ignore le cache de 30 minutes (fiches et frais de port) |
+| `fresh` | `true` ignore les réponses gardées par le relais (voir plus bas) |
 | `priority` | `customer` : un client attend, 5 s de file au plus ; sinon `normal` ou absent |
 | `meta` | obligatoire pour un achat, voir plus bas |
+
+**Réponses gardées.** Une bonne réponse sert à toutes les boutiques qui partagent le compte :
+
+| Lecture | Durée | En dépannage |
+| --- | --- | --- |
+| fiches, variantes, frais de port, recherches | 30 minutes | jusqu'à 2 heures de plus |
+| catégories CJ | 24 heures | jusqu'à 7 jours de plus |
+| réglages CJ (`setting/get`) | 1 heure | jamais |
+| stock CJ | 5 minutes | jamais |
+| commandes, suivi, solde, erreurs | jamais | jamais |
+
+« En dépannage » : si le fournisseur bloque, ne répond pas ou si la file est pleine, le relais rend
+la dernière bonne réponse avec `X-SH-Stale: true` au lieu d'une erreur. Avec `fresh`, jamais.
+
+Des demandes identiques faites en même temps ne donnent qu'un seul appel. Pour en profiter, posez les
+questions de la même façon dans toutes les boutiques, et n'envoyez `fresh` que si c'est utile.
 
 Ordre de la file : achat, client, suivi, port, produit, recherche. À priorité égale, les boutiques
 passent à tour de rôle.
@@ -190,6 +206,7 @@ En-têtes ajoutés :
 | `X-SH-Order-State` | commandes : `creee`, `payee` ou `refusee` |
 | `X-SH-Sandbox` | commandes CJ : `true` en mode d'essai |
 | `X-SH-Cached` | réponse gardée par le relais |
+| `X-SH-Stale` | réponse gardée plus ancienne, servie parce que le fournisseur bloque ou ne répond pas |
 
 **Erreur du relais.** Le format est différent, impossible à confondre :
 
@@ -212,7 +229,7 @@ En-têtes ajoutés :
 | `account_suspended` | 503 | CJ a suspendu l'accès (1600014) | réactiver chez CJ, puis dans le relais |
 | `cj_ip_limit` | 403 | 4e compte CJ en 24 h sur cette adresse IP | voir le relais |
 | `busy` | 503 | file trop longue | réessayer après `retry_after` |
-| `paused` | 503 | lectures en pause après des blocages | réessayer après `retry_after` |
+| `paused` | 503 | lectures en pause après des blocages, ou points CJ épuisés | réessayer après `retry_after` |
 | `supplier_unreachable`, `supplier_unreadable` | 503 | panne du fournisseur | réessayer après `retry_after` |
 | `stopping`, `internal` | 503 | le relais redémarre ou a un problème | réessayer après `retry_after` |
 | `order_unknown` | 404 | commande inconnue de cette boutique | importer la commande si elle est ancienne |

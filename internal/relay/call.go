@@ -2,15 +2,14 @@ package relay
 
 import (
 	"bytes"
-	"container/list"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/flocom/supplyharbor/internal/cj"
@@ -42,6 +41,7 @@ type Answer struct {
 	OrderState string
 	Sandbox    bool
 	Cached     bool
+	Stale      bool // réponse ancienne, servie parce que le fournisseur bloque ou ne répond pas
 }
 
 // Call traite une demande de boutique.
@@ -123,64 +123,184 @@ func prioOf(c supplier.Class, wanted string) queue.Prio {
 	return queue.Product
 }
 
+// flight est une lecture en cours, partagée par toutes les demandes identiques.
 type flight struct {
 	done chan struct{}
+	prio queue.Prio
+	sent bool // l'appel est parti : même une demande plus urgente a intérêt à l'attendre
 	ans  Answer
 	err  *Error
 }
 
-// read : cache, fusion des lectures identiques, puis appel avec relances.
+// errKnown : la réponse est arrivée par une autre demande pendant l'attente dans la file.
+var errKnown = fail(200, "known", "Réponse déjà en mémoire.")
+
+var errPaused = "Lectures en pause : le fournisseur a bloqué trop d'appels de suite."
+
+// read économise les appels : réponse en mémoire, fusion des lectures identiques, puis appel avec
+// relances. Si le fournisseur bloque ou ne répond pas, une réponse récente dépanne la boutique.
 func (s *Service) read(ctx context.Context, a *Account, shop int64, mod supplier.Supplier, spec supplier.Spec, in Input) (Answer, *Error) {
 	if a.SuspendedAt > 0 {
 		return Answer{}, suspended(a)
 	}
-	prio := prioOf(spec.Class, in.Priority)
+	began := s.cache.mark()
 	key := itoa(a.ID) + "|" + in.Request.Op + "|" + string(supplier.Encode([]any{in.Request.Query, in.Request.Params}))
-	if spec.Cache && !in.Fresh {
-		if body, ok := s.cache.get(key, s.Now()); ok {
+	if spec.TTL > 0 && !in.Fresh {
+		if body, ok := s.cache.get(key, s.Now(), false); ok {
+			s.save(a.ID, shop)
 			return Answer{Status: 200, Body: body, Cached: true}, nil
 		}
 	}
-	if spec.Class != supplier.Tracking {
-		if left := s.paused(a); left > 0 {
-			return Answer{}, later("paused", "Lectures en pause : le fournisseur a bloqué trop d'appels de suite.", left)
+	ans, e := s.share(ctx, a, shop, mod, spec, in, key, began)
+	if spec.Stale > 0 && !in.Fresh && (e != nil && (e.Code == "busy" || e.Code == "paused" || e.Code == "supplier_unreachable" || e.Code == "supplier_unreadable") || e == nil && ans.RetryAfter > 0) {
+		if body, ok := s.cache.get(key, s.Now(), true); ok {
+			s.save(a.ID, shop)
+			return Answer{Status: 200, Body: body, Cached: true, Stale: true}, nil
 		}
 	}
+	return ans, e
+}
+
+// share fait une lecture une seule fois pour toutes les boutiques qui la demandent en même temps.
+func (s *Service) share(ctx context.Context, a *Account, shop int64, mod supplier.Supplier, spec supplier.Spec, in Input, key string, began uint64) (Answer, *Error) {
+	if e := s.closed(a, spec, in.Request.Op); e != nil {
+		return Answer{}, e
+	}
+	prio := prioOf(spec.Class, in.Priority)
 	if spec.Class == supplier.Action { // Une écriture n'est jamais fusionnée.
-		return s.attempts(ctx, a, shop, mod, spec, in, prio, key)
+		return s.attempts(ctx, a, shop, mod, spec, in, prio, key, nil)
 	}
-	fkey := strconv.Itoa(int(prio)) + "|" + key
-	s.mu.Lock()
-	f := s.flights[fkey]
-	if f == nil {
-		f = &flight{done: make(chan struct{})}
-		s.flights[fkey] = f
-		s.work.Add(1)
-		// Détaché de la boutique qui a demandé en premier : d'autres attendent peut-être la réponse.
-		go func() {
-			defer s.work.Done()
-			bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.Timing.ReadBudget)
-			defer cancel()
-			f.ans, f.err = s.attempts(bg, a, shop, mod, spec, in, prio, key)
-			s.mu.Lock()
-			delete(s.flights, fkey)
-			s.mu.Unlock()
-			close(f.done)
-		}()
-	}
-	s.mu.Unlock()
-	select {
-	case <-f.done:
+	alone := false
+	for {
+		var f *flight
+		s.mu.Lock()
+		for _, x := range s.flights[key] {
+			// Une demande au moins aussi urgente, ou déjà partie, répondra plus vite qu'un nouvel appel.
+			if x.prio <= prio || x.sent && !alone {
+				f = x
+				break
+			}
+		}
+		joined := f != nil
+		if !joined {
+			if spec.TTL > 0 && s.cache.since(key, began) { // Arrivée entre la lecture du cache et maintenant.
+				s.mu.Unlock()
+				if body, ok := s.cache.get(key, s.Now(), false); ok {
+					s.save(a.ID, shop)
+					return Answer{Status: 200, Body: body, Cached: true}, nil
+				}
+				began = s.cache.mark()
+				continue
+			}
+			f = &flight{done: make(chan struct{}), prio: prio}
+			s.flights[key] = append(s.flights[key], f)
+			s.work.Add(1)
+			// Détaché de la boutique qui a demandé en premier : d'autres attendent peut-être la réponse.
+			go func() {
+				defer s.work.Done()
+				bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.Timing.ReadBudget)
+				defer cancel()
+				f.ans, f.err = s.attempts(bg, a, shop, mod, spec, in, prio, key, f)
+				s.land(key, f)
+			}()
+		}
+		s.mu.Unlock()
+		var patience <-chan time.Time
+		if f.prio > prio { // Moins urgente que la nôtre : si elle doit recommencer, on ne l'attend pas.
+			t := time.NewTimer(s.Timing.CustomerWait)
+			defer t.Stop()
+			patience = t.C
+		}
+		select {
+		case <-f.done:
+		case <-patience:
+			alone = true
+			continue
+		case <-ctx.Done():
+			return Answer{}, s.internal(ctx.Err())
+		}
+		if joined && f.prio < prio && f.err != nil && f.err.Code == "busy" {
+			continue // Un client pressé abandonne plus tôt : nous pouvons attendre davantage.
+		}
+		if joined {
+			s.save(a.ID, shop)
+		}
 		return f.ans, f.err
-	case <-ctx.Done():
-		return Answer{}, s.internal(ctx.Err())
 	}
 }
 
-func (s *Service) attempts(ctx context.Context, a *Account, shop int64, mod supplier.Supplier, spec supplier.Spec, in Input, prio queue.Prio, key string) (Answer, *Error) {
+// land termine une lecture partagée.
+func (s *Service) land(key string, f *flight) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := slices.DeleteFunc(s.flights[key], func(x *flight) bool { return x == f })
+	if len(list) == 0 {
+		delete(s.flights, key)
+	} else {
+		s.flights[key] = list
+	}
+	close(f.done)
+}
+
+// ahead rend une lecture identique dont l'appel est déjà parti ; sinon, il marque la nôtre partie.
+func (s *Service) ahead(key string, f *flight) *flight {
+	if f == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, x := range s.flights[key] {
+		if x != f && x.sent {
+			return x
+		}
+	}
+	f.sent = true
+	return nil
+}
+
+// waiting : notre appel est à refaire, peut-être bien plus tard. Les demandes urgentes ne l'attendent plus.
+func (s *Service) waiting(f *flight) {
+	if f != nil {
+		s.mu.Lock()
+		f.sent = false
+		s.mu.Unlock()
+	}
+}
+
+// closed dit pourquoi il est inutile d'appeler : lectures en pause, ou points CJ épuisés.
+func (s *Service) closed(a *Account, spec supplier.Spec, op string) *Error {
+	if spec.Class == supplier.Tracking {
+		return nil
+	}
+	if left := s.paused(a); left > 0 {
+		return later("paused", errPaused, left)
+	}
+	s.mu.Lock()
+	left := s.dry[itoa(a.ID)+"|"+op].Sub(s.Now())
+	s.mu.Unlock()
+	if left > 0 {
+		return later("paused", "Le compte CJ « "+a.Name+" » n'a plus assez de points pour cette opération.", left)
+	}
+	return nil
+}
+
+func (s *Service) attempts(ctx context.Context, a *Account, shop int64, mod supplier.Supplier, spec supplier.Spec, in Input, prio queue.Prio, key string, f *flight) (Answer, *Error) {
 	wait := s.Timing.ReadWait
 	if prio == queue.Customer {
 		wait = s.Timing.CustomerWait
+	}
+	started := s.cache.mark()
+	// Pendant l'attente, une autre demande a pu apporter la réponse, ou le fournisseur tout bloquer.
+	var other *flight
+	before := func() *Error {
+		if e := s.closed(a, spec, in.Request.Op); e != nil {
+			return e
+		}
+		// Dans cet ordre : une lecture range sa réponse avant de disparaître de la liste.
+		if other = s.ahead(key, f); other != nil || spec.TTL > 0 && s.cache.since(key, started) {
+			return errKnown
+		}
+		return nil
 	}
 	limits, cuts, bad := 0, 0, ""
 	for {
@@ -188,17 +308,42 @@ func (s *Service) attempts(ctx context.Context, a *Account, shop int64, mod supp
 		if e != nil {
 			return Answer{}, e
 		}
-		r, e := s.send(ctx, a, shop, prio, wait, s.Timing.ReadTimeout, in.Request.Op, nil, func(ctx context.Context) supplier.Reply {
+		r, e := s.send(ctx, a, shop, prio, wait, s.Timing.ReadTimeout, in.Request.Op, before, func(ctx context.Context) supplier.Reply {
 			return mod.Call(ctx, c, in.Request)
 		})
+		if e == errKnown && other != nil {
+			select {
+			case <-other.done:
+			case <-ctx.Done():
+				return Answer{}, later("busy", "Trop de demandes en attente pour ce compte.", 10*time.Second)
+			}
+			if other.err == nil {
+				s.save(a.ID, shop)
+				return other.ans, nil
+			}
+			other = nil
+			continue
+		}
+		if e == errKnown {
+			if body, ok := s.cache.get(key, s.Now(), false); ok {
+				s.save(a.ID, shop)
+				return Answer{Status: 200, Body: body, Cached: true}, nil
+			}
+			started = s.cache.mark() // Effacée entre-temps, faute de place.
+			s.waiting(f)
+			continue
+		}
 		if e != nil {
 			return Answer{}, e
+		}
+		if r.Kind != supplier.OK {
+			s.waiting(f)
 		}
 		pass := Answer{Status: r.Status, Body: r.Body}
 		switch r.Kind {
 		case supplier.OK:
-			if spec.Cache && mod.Cacheable(in.Request, r) {
-				s.cache.put(key, r.Body, s.Now().Add(s.Timing.CacheTTL))
+			if spec.TTL > 0 && mod.Cacheable(in.Request, r) {
+				s.cache.put(key, r.Body, s.Now(), spec.TTL, spec.Stale)
 			}
 			return pass, nil
 		case supplier.Limited:
@@ -224,6 +369,9 @@ func (s *Service) attempts(ctx context.Context, a *Account, shop int64, mod supp
 			}
 			return pass, nil
 		case supplier.NoPoints:
+			s.mu.Lock()
+			s.dry[itoa(a.ID)+"|"+in.Request.Op] = s.Now().Add(s.Timing.DryPause) // Les autres opérations coûtent peut-être moins.
+			s.mu.Unlock()
 			pass.RetryAfter = 600
 			return pass, nil
 		case supplier.Temporary, supplier.Cut, supplier.NotSent:
@@ -445,63 +593,6 @@ func rename(body []byte, from, to string) []byte {
 		i = j
 	}
 	return out.Bytes()
-}
-
-// cache garde les réponses en mémoire seulement, dans une taille limitée.
-type cache struct {
-	mu    sync.Mutex
-	max   int
-	size  int
-	order *list.List
-	items map[string]*list.Element
-}
-
-type entry struct {
-	key  string
-	body []byte
-	till time.Time
-}
-
-func newCache(limit int) *cache {
-	return &cache{max: limit, order: list.New(), items: map[string]*list.Element{}}
-}
-
-func (c *cache) get(key string, now time.Time) ([]byte, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	el := c.items[key]
-	if el == nil {
-		return nil, false
-	}
-	e := el.Value.(*entry)
-	if !now.Before(e.till) {
-		c.drop(el)
-		return nil, false
-	}
-	c.order.MoveToFront(el)
-	return e.body, true
-}
-
-func (c *cache) put(key string, body []byte, till time.Time) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if el := c.items[key]; el != nil {
-		c.drop(el)
-	}
-	if len(body)+len(key) > c.max/4 {
-		return
-	}
-	c.items[key] = c.order.PushFront(&entry{key: key, body: body, till: till})
-	c.size += len(body) + len(key)
-	for c.size > c.max {
-		c.drop(c.order.Back())
-	}
-}
-
-func (c *cache) drop(el *list.Element) {
-	e := c.order.Remove(el).(*entry)
-	delete(c.items, e.key)
-	c.size -= len(e.body) + len(e.key)
 }
 
 // ParseAmount lit un montant positif et le rend en centimes, arrondi au centime supérieur.

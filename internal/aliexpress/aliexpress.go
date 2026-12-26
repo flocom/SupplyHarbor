@@ -32,9 +32,9 @@ const (
 const orderParam = "param_place_order_request4_open_api_d_t_o"
 
 var allowed = map[string]supplier.Spec{
-	OpProduct:  {Class: supplier.Product, Cache: true},
-	OpFreight:  {Class: supplier.Freight, Cache: true},
-	OpSearch:   {Class: supplier.Search},
+	OpProduct:  {Class: supplier.Product, TTL: 30 * time.Minute, Stale: 2 * time.Hour},
+	OpFreight:  {Class: supplier.Freight, TTL: 30 * time.Minute, Stale: 2 * time.Hour},
+	OpSearch:   {Class: supplier.Search, TTL: 30 * time.Minute, Stale: 2 * time.Hour},
 	OpCreate:   {Class: supplier.Purchase},
 	OpOrder:    {Class: supplier.Tracking},
 	OpTracking: {Class: supplier.Tracking},

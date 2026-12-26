@@ -24,7 +24,16 @@ const File = "supplyharbor.db"
 var schema string
 
 // migrations s'ajoutent à la fin, jamais modifiées après une version publiée.
-var migrations = []string{schema}
+var migrations = []string{schema, `
+CREATE INDEX orders_account ON orders(account_id, created_at);
+-- Appels évités grâce au cache et à la fusion des lectures.
+CREATE TABLE saved (
+  day        TEXT NOT NULL,
+  account_id INTEGER NOT NULL,
+  shop_id    INTEGER NOT NULL,
+  n          INTEGER NOT NULL,
+  PRIMARY KEY (day, account_id, shop_id)
+) WITHOUT ROWID;`}
 
 // DB est la base ouverte.
 type DB struct {

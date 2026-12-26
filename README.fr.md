@@ -10,6 +10,7 @@ Le relais garde les accès, respecte les limites des fournisseurs et évite les 
 - [Ajouter les comptes](#ajouter-les-comptes)
 - [Ajouter une boutique](#ajouter-une-boutique)
 - [Les achats](#les-achats)
+- [Beaucoup de boutiques](#beaucoup-de-boutiques)
 - [Sauvegarder et restaurer](#sauvegarder-et-restaurer)
 - [Mettre à jour](#mettre-à-jour)
 - [En cas de panne](#en-cas-de-panne)
@@ -131,6 +132,23 @@ Si la connexion coupe pendant un achat, le relais ne sait pas si la commande exi
   **Commandes** « créée », avec son numéro, ou « non créée ».
 
 Ne choisissez « non créée » qu'après vérification : la boutique pourra alors recommander.
+
+## Beaucoup de boutiques
+
+Le relais accepte des dizaines de boutiques, plusieurs applications et acheteurs AliExpress, et plusieurs
+comptes CJ. Chaque boutique utilise un compte par fournisseur.
+
+**Pour économiser les appels**, reliez au même compte les boutiques qui vendent les mêmes produits : une
+fiche lue par l'une sert aux autres pendant 30 minutes. **Activité** montre les appels faits et évités.
+
+**Si la file est souvent pleine** (« busy »), le compte est trop sollicité :
+
+- AliExpress : la limite porte sur l'application. Ajoutez une application, ou réduisez l'écart entre deux
+  appels dans **Comptes** si AliExpress vous accorde plus d'un appel par seconde.
+- CJ : le niveau du compte fixe la vitesse. **Tester** la relit.
+
+**Si un fournisseur bloque ou tombe en panne**, les boutiques reçoivent la dernière fiche ou le dernier
+frais de port connus, vieux de 2 heures et demie au plus. Jamais un ancien stock, un solde ou une commande.
 
 ## Sauvegarder et restaurer
 
