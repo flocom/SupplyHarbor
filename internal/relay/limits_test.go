@@ -75,7 +75,7 @@ func TestPriorityAndFairness(t *testing.T) {
 	e := newEnv(t)
 	a := e.shop("AA", e.ae("Un"), 0)
 	b := e.shop("BB", a.AEAccount, 0)
-	_, err := e.DB.Exec("UPDATE ae_apps SET rate_ms = 60") // Assez lent pour que l'ordre d'arrivée soit l'ordre de départ.
+	_, err := e.DB.Exec("UPDATE ae_apps SET rate_ms = 250") // Assez lent pour que l'ordre d'arrivée soit l'ordre de départ, même sur une machine chargée.
 	must(t, err)
 	acc, err := e.Account(a.AEAccount)
 	must(t, err)
