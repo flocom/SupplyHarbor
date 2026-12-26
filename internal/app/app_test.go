@@ -794,8 +794,11 @@ func TestRestauration(t *testing.T) {
 	}
 	key, _ := os.ReadFile(filepath.Join(w.o.Dir, "cle-secrete.txt"))
 	saved, _ := os.ReadFile(filepath.Join(w.o.Dir, backupDir, list[0]))
-	if bytes.Contains(saved, bytes.TrimSpace(key)) {
-		t.Fatal("la clé est dans la sauvegarde")
+	if !bytes.Contains(saved, bytes.TrimSpace(key)) {
+		t.Fatal("la clé n'est pas dans la sauvegarde")
+	}
+	if store.Setting(r.db, store.BackupKey) != "" {
+		t.Fatal("la clé est dans la base en service")
 	}
 	_ = store.SetSetting(r.db, "temoin", "après la sauvegarde")
 	r.stop()
@@ -817,8 +820,37 @@ func TestRestauration(t *testing.T) {
 	}
 	r.stop()
 
-	// Serveur neuf : la clé d'abord, puis la sauvegarde envoyée depuis un autre ordinateur.
+	// Serveur neuf, déjà démarré une fois ou non : le fichier de sauvegarde suffit.
+	for _, started := range []bool{false, true} {
+		w.o.Dir = t.TempDir()
+		if started {
+			w.start().stop()
+		}
+		n, out := w.run(string(saved), "restaurer", "-")
+		if n != 0 || started != strings.Contains(out, beforeKey) {
+			t.Fatal(out)
+		}
+		if now, _ := os.ReadFile(filepath.Join(w.o.Dir, "cle-secrete.txt")); !bytes.Equal(now, key) {
+			t.Fatal("clé non remise en place")
+		}
+		if r = w.start(); !r.web.Installed() || !r.relay.Stopped() || store.Setting(r.db, store.BackupKey) != "" {
+			t.Fatal("serveur neuf non restauré")
+		}
+		eventually(t, "tunnel lisible avec la clé restaurée", func() bool { return r.TunnelState() == "connecté" })
+		r.stop()
+	}
+
+	// Une sauvegarde d'avant la 1.4.0 n'a pas sa clé : elle est demandée, puis acceptée.
 	w.o.Dir = t.TempDir()
+	old := filepath.Join(t.TempDir(), "ancienne.db")
+	_ = os.WriteFile(old, saved, 0o600)
+	db, err := store.Open(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = store.SetSetting(db, store.BackupKey, "")
+	db.Close()
+	saved, _ = os.ReadFile(old)
 	if n, out := w.run(string(saved), "restaurer", "-"); n != 1 || !strings.Contains(out, "restaurer-cle") {
 		t.Fatal(out)
 	}
@@ -827,9 +859,6 @@ func TestRestauration(t *testing.T) {
 	}
 	if n, out := w.run(string(saved), "restaurer", "-"); n != 0 {
 		t.Fatal(out)
-	}
-	if r = w.start(); !r.web.Installed() || !r.relay.Stopped() {
-		t.Fatal("serveur neuf non restauré")
 	}
 }
 

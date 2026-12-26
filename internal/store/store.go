@@ -129,8 +129,11 @@ func SetSetting(q Q, key, value string) error {
 	return err
 }
 
-// Backup écrit une copie cohérente de la base (sans la clé) et garde les « keep » dernières.
-func (s *DB) Backup(ctx context.Context, dir string, now time.Time, keep int) (string, error) {
+// BackupKey est la clé de chiffrement, écrite dans les sauvegardes et jamais dans la base en service.
+const BackupKey = "cle_secrete"
+
+// Backup écrit une copie cohérente de la base, avec sa clé, et garde les « keep » dernières.
+func (s *DB) Backup(ctx context.Context, dir, secret string, now time.Time, keep int) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
@@ -141,6 +144,10 @@ func (s *DB) Backup(ctx context.Context, dir string, now time.Time, keep int) (s
 		return "", err
 	}
 	if err := os.Chmod(tmp, 0o600); err != nil {
+		return "", err
+	}
+	if err := addKey(ctx, tmp, secret); err != nil {
+		_ = os.Remove(tmp)
 		return "", err
 	}
 	if err := os.Rename(tmp, name); err != nil {
@@ -156,6 +163,15 @@ func (s *DB) Backup(ctx context.Context, dir string, now time.Time, keep int) (s
 		}
 	}
 	return name, nil
+}
+
+func addKey(ctx context.Context, path, secret string) error {
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, "INSERT OR REPLACE INTO settings(key, value) VALUES(?, ?)", BackupKey, secret)
+	return errors.Join(err, db.Close())
 }
 
 // Backups liste les sauvegardes, la plus récente d'abord.

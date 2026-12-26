@@ -63,7 +63,7 @@ func (s *Service) Upkeep(ctx context.Context) {
 		s.purge()
 		_ = store.SetSetting(s.DB, "dernier_menage", hour)
 	}
-	if s.BackupDir != "" && store.Setting(s.DB, "derniere_sauvegarde") != s.Day() {
+	if s.BackupDir != "" && store.Setting(s.DB, "sauvegarde_complete") != s.Day() {
 		if err := s.Backup(ctx); err != nil {
 			s.Log.Error("sauvegarde", "erreur", err.Error())
 			s.Alert("sauvegarde:"+s.Day(), "La sauvegarde quotidienne a échoué. Vérifiez l'espace disque du serveur.")
@@ -71,12 +71,12 @@ func (s *Service) Upkeep(ctx context.Context) {
 	}
 }
 
-// Backup écrit la sauvegarde du jour (7 conservées, sans la clé).
+// Backup écrit la sauvegarde du jour (7 conservées, avec la clé : un fichier suffit pour tout restaurer).
 func (s *Service) Backup(ctx context.Context) error {
-	if _, err := s.DB.Backup(ctx, s.BackupDir, s.Now().In(s.Zone()), 7); err != nil {
+	if _, err := s.DB.Backup(ctx, s.BackupDir, s.Vault.Text(), s.Now().In(s.Zone()), 7); err != nil {
 		return err
 	}
-	return store.SetSetting(s.DB, "derniere_sauvegarde", s.Day())
+	return store.SetSetting(s.DB, "sauvegarde_complete", s.Day())
 }
 
 // orphans : une commande que plus personne ne suit (panne de la base, par exemple) devient

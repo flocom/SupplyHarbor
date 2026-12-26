@@ -152,7 +152,8 @@ is shown once and can be revoked.
   waiting webhook is encrypted, then erased after delivery or after 7 days.
 - The container is non-root with a read-only file system, and its port is bound to localhost only.
 - A store can never read or change another store's orders.
-- Daily SQLite backups, 7 kept, without the encryption key.
+- Daily SQLite backups, 7 kept. One file restores everything, so it includes the encryption key: store it
+  as carefully as a password.
 
 ## FAQ
 

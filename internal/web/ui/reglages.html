@@ -7,14 +7,11 @@
 <p><a class="button quiet" href="/admin/reglages/acces">Relier une autre application</a></p>
 {{else}}<p class="note warn">Ce relais s'ouvre encore avec un mot de passe. En passant à Cloudflare, le mot de passe sera effacé.</p>
 <p><a class="button" href="/admin/reglages/acces">Passer à Cloudflare</a></p>{{end}}</div>
-<div class="card" id="cle"><h2>Clé de chiffrement</h2>
-{{if .KeySaved}}<p><span class="tag ok">Téléchargée</span> le {{date .KeyAt}}.</p><p>Elle n'est donnée qu'une fois ici. Pour la relire, passez par le serveur : le README donne la commande.</p>
-{{else}}<p class="note warn">Les sauvegardes ne contiennent pas cette clé. Si le serveur est perdu, elles sont inutilisables sans elle. Rangez-la ailleurs, par exemple dans votre gestionnaire de mots de passe.</p>
-<form method="post" action="/admin/reglages/cle" data-confirm="Télécharger la clé maintenant ? Ce ne sera possible qu'une fois."><input type="hidden" name="csrf" value="{{$csrf}}">
-<p class="soft">Le téléchargement n'est possible qu'une fois.</p>
-<button>Télécharger la clé</button></form>{{end}}</div>
-<div class="card"><h2>Sauvegardes</h2><p>Une par jour, les 7 dernières sont gardées sur le serveur.</p>
-{{if .Backups}}<ul>{{range .Backups}}<li>{{.}}</li>{{end}}</ul>{{else}}<p class="soft">Aucune pour l'instant.</p>{{end}}
+<div class="card"><h2>Sauvegardes</h2><p>Une par jour, les 7 dernières sont gardées sur le serveur. Un seul fichier suffit pour tout remettre en place.</p>
+<p class="note warn">Une sauvegarde contient tous vos accès. Copiez-en une ailleurs que sur ce serveur, dans un endroit sûr, et ne l'envoyez à personne.</p>
+{{if .Backups}}<form method="post" action="/admin/reglages/sauvegarde/telecharger"><input type="hidden" name="csrf" value="{{$csrf}}">
+<label>Sauvegarde<select name="name">{{range .Backups}}<option>{{.}}</option>{{end}}</select></label>
+<button>Télécharger</button></form>{{else}}<p class="soft">Aucune pour l'instant.</p>{{end}}
 <form method="post" action="/admin/reglages/sauvegarde"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="quiet">Sauvegarder maintenant</button></form></div>
 <div class="card"><h2>Mises à jour</h2><p>Version installée : <strong>{{.Version}}</strong> <span class="tag{{if not .Manual}} ok{{end}}">{{if .Manual}}Manuel{{else}}Automatique{{end}}</span></p>
 <p>{{if .Manual}}Le relais ne change de version que si vous le demandez.{{else}}Le relais cherche une nouvelle version chaque heure. Il termine les achats en cours, puis redémarre en quelques secondes.{{end}} Si une version ne démarre pas, il revient à la précédente.</p>

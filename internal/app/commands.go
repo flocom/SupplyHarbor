@@ -30,7 +30,7 @@ const usage = `Commandes de SupplyHarbor :
   nouveau-code          affiche un code à usage unique (installation, ou accès de secours)
   adresse https://…     remplace l'adresse publique, si l'ancienne est perdue
   restaurer [fichier]   liste les sauvegardes, ou en restaure une (« - » : lue sur l'entrée)
-  restaurer-cle         remet la clé de chiffrement, lue sur l'entrée
+  restaurer-cle         remet la clé d'une sauvegarde faite avant la 1.4.0, lue sur l'entrée
   version               affiche la version
 `
 
@@ -186,10 +186,7 @@ func restore(o Options, args []string, in io.Reader, out io.Writer) error {
 	}
 	defer lock.Close()
 	v, err := vault.Load(o.Dir)
-	if errors.Is(err, vault.ErrMissing) {
-		return errors.New("remettez d'abord la clé de chiffrement :\n  docker compose run --rm -T supplyharbor restaurer-cle < cle-secrete.txt")
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, vault.ErrMissing) {
 		return err
 	}
 
@@ -213,7 +210,8 @@ func restore(o Options, args []string, in io.Reader, out io.Writer) error {
 	if err := copyTo(tmp, src); err != nil {
 		return err
 	}
-	if err := prepare(tmp, v); err != nil {
+	secret, err := prepare(tmp, v)
+	if err != nil {
 		return err
 	}
 	path := filepath.Join(o.Dir, store.File)
@@ -223,6 +221,17 @@ func restore(o Options, args []string, in io.Reader, out io.Writer) error {
 			return err
 		}
 		kept = "\nL'ancienne base est gardée dans /data/" + beforeName + "."
+	}
+	if v == nil || v.Text() != secret {
+		if v != nil { // La base mise de côté reste lisible avec son ancienne clé.
+			if err := os.Rename(filepath.Join(o.Dir, vault.KeyFile), filepath.Join(o.Dir, beforeKey)); err != nil {
+				return err
+			}
+			kept += "\nSon ancienne clé est dans /data/" + beforeKey + "."
+		}
+		if err := vault.WriteKey(o.Dir, secret, true); err != nil {
+			return err
+		}
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		return err
@@ -252,38 +261,47 @@ func copyTo(path string, src io.Reader) error {
 	return err
 }
 
-// prepare vérifie une sauvegarde et y pose l'arrêt d'urgence, avant qu'elle ne remplace la base.
-func prepare(path string, v *vault.Vault) error {
+// prepare vérifie une sauvegarde et y pose l'arrêt d'urgence, avant qu'elle ne remplace la base. Elle
+// rend sa clé : celle du fichier, ou la clé actuelle v pour une sauvegarde d'avant la 1.4.0.
+func prepare(path string, v *vault.Vault) (string, error) {
 	head := make([]byte, 16)
 	f, err := os.Open(path)
 	if err != nil {
-		return err
+		return "", err
 	}
 	_, err = io.ReadFull(f, head)
 	f.Close()
 	if err != nil || !bytes.HasPrefix(head, []byte("SQLite format 3\x00")) {
-		return errors.New("ce fichier n'est pas une sauvegarde de SupplyHarbor")
+		return "", errors.New("ce fichier n'est pas une sauvegarde de SupplyHarbor")
 	}
 	db, err := store.Open(path)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer db.Close()
 	var ok string
 	if err := db.QueryRow("PRAGMA integrity_check").Scan(&ok); err != nil || ok != "ok" {
-		return errors.New("cette sauvegarde est abîmée")
+		return "", errors.New("cette sauvegarde est abîmée")
 	}
-	if !hmac.Equal([]byte(store.Setting(db, keyCheck)), []byte(check(v))) {
-		return errors.New("cette sauvegarde a été faite avec une autre clé. Remettez d'abord sa clé :\n  docker compose run --rm -T supplyharbor restaurer-cle < cle-secrete.txt")
+	if text := store.Setting(db, store.BackupKey); text != "" {
+		if v, err = vault.Parse(text); err != nil {
+			return "", errors.New("cette sauvegarde est abîmée")
+		}
+	}
+	if v == nil || !hmac.Equal([]byte(store.Setting(db, keyCheck)), []byte(check(v))) {
+		return "", errors.New("cette ancienne sauvegarde ne contient pas sa clé. Remettez d'abord sa clé :\n  docker compose run --rm -T supplyharbor restaurer-cle < cle-secrete.txt")
+	}
+	if err := store.SetSetting(db, store.BackupKey, ""); err != nil { // Jamais dans la base en service.
+		return "", err
 	}
 	if err := store.SetSetting(db, relay.StopKey, strconv.FormatInt(time.Now().Unix(), 10)); err != nil {
-		return err
+		return "", err
 	}
 	_, err = db.Exec("DELETE FROM sessions")
 	if err == nil {
 		_, err = db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
 	}
-	return err
+	return v.Text(), err
 }
 
 // setAside met la base actuelle de côté, avec son journal.
@@ -306,7 +324,7 @@ func restoreKey(o Options, in io.Reader, out io.Writer) error {
 	text := strings.TrimSpace(string(raw))
 	v, err := vault.Parse(text)
 	if err != nil {
-		return errors.New("clé illisible : envoyez le fichier téléchargé dans l'administration :\n  docker compose run --rm -T supplyharbor restaurer-cle < cle-secrete.txt")
+		return errors.New("clé illisible : envoyez le fichier cle-secrete.txt :\n  docker compose run --rm -T supplyharbor restaurer-cle < cle-secrete.txt")
 	}
 	lock, err := takeLock(o.Dir)
 	if errors.Is(err, errRunning) {

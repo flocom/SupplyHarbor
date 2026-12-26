@@ -96,7 +96,7 @@ func WriteKey(dir, text string, replace bool) error {
 	return f.Close()
 }
 
-// Text renvoie la clé pour son téléchargement par l'administrateur.
+// Text renvoie la clé, pour l'écrire dans une sauvegarde.
 func (v *Vault) Text() string { return hex.EncodeToString(v.key) }
 
 // Seal chiffre une valeur. « label » lie le texte chiffré à son emplacement :

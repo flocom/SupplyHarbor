@@ -161,15 +161,12 @@ frais de port connus, vieux de 2 heures et demie au plus. Jamais un ancien stock
 
 ## Sauvegarder et restaurer
 
-Le relais fait une sauvegarde par jour dans son volume et garde les 7 dernières. **La clé de
-chiffrement n'y est pas.** Sans elle, une sauvegarde ne permet pas de retrouver vos accès.
+Le relais fait une sauvegarde par jour dans son volume et garde les 7 dernières. **Un seul fichier suffit
+pour tout remettre en place**, même sur un nouveau serveur : il n'y a pas de clé à garder à part.
 
-Téléchargez la clé dans **Réglages**, une fois, et gardez-la ailleurs que sur le serveur. L'accueil
-vous le rappelle tant que ce n'est pas fait. Vous pouvez aussi la relire sur le serveur :
-
-```bash
-docker compose cp supplyharbor:/data/cle-secrete.txt .
-```
+Une sauvegarde contient donc tous vos accès AliExpress, CJ et boutiques. Rangez-la dans un endroit sûr et
+ne l'envoyez à personne. Téléchargez-en une de temps en temps dans **Réglages** : si le serveur est
+perdu, celles qu'il garde le sont aussi.
 
 Copier les sauvegardes hors du serveur :
 
@@ -195,14 +192,10 @@ docker compose run --rm supplyharbor restaurer supplyharbor-2026-01-31.db
 docker compose up -d
 ```
 
-**Restaurer sur un nouveau serveur**, avec une sauvegarde et la clé :
+**Restaurer sur un nouveau serveur**, avec le seul fichier de sauvegarde :
 
 ```bash
 docker compose build
-```
-
-```bash
-docker compose run --rm -T supplyharbor restaurer-cle < cle-secrete.txt
 ```
 
 ```bash
@@ -217,6 +210,13 @@ Après une restauration, l'arrêt d'urgence est posé : le relais ne connaît pa
 depuis la sauvegarde. Vérifiez-les chez vos fournisseurs, importez-les, puis levez l'arrêt.
 La base remplacée reste dans `/data/avant-restauration.db`. Le compteur des 3 comptes CJ repart aussi
 de la sauvegarde : n'ajoutez pas de compte CJ pendant 24 heures.
+
+Une sauvegarde faite avant la version 1.4.0 ne contient pas sa clé. Remettez d'abord le fichier de clé,
+puis la sauvegarde :
+
+```bash
+docker compose run --rm -T supplyharbor restaurer-cle < cle-secrete.txt
+```
 
 > N'utilisez jamais `docker compose down -v` : l'option `-v` efface toutes les données.
 
@@ -254,7 +254,7 @@ l'arrêt.
 | Boutique : « Horodatage trop éloigné » | l'heure du serveur de la boutique est fausse |
 | Lectures en pause | AliExpress a bloqué trop d'appels ; la pause se lève seule. Achats et suivi continuent |
 | Webhooks en échec | **Webhooks**, puis **Relancer**. CJ ne renvoie pas un message perdu |
-| « La clé ne correspond pas à la base » | remettez le bon fichier de clé avec `restaurer-cle` |
+| « La clé ne correspond pas à la base » | restaurez une sauvegarde : elle contient la bonne clé |
 
 ```bash
 docker compose exec supplyharbor supplyharbor nouveau-code
@@ -301,7 +301,8 @@ L'accueil propose de passer à Cloudflare. Une fois le passage vérifié, le mot
 
 ## Sécurité et données
 
-- Les secrets sont chiffrés dans la base (AES-256-GCM) et jamais affichés ni écrits dans les logs.
+- Les secrets sont chiffrés dans la base (AES-256-GCM) et jamais affichés ni écrits dans les logs. Les
+  sauvegardes contiennent la clé : protégez-les comme un mot de passe.
 - Aucun nom, aucune adresse et aucun téléphone de client n'est gardé en clair. Le relais retient les
   références, numéros, montants, états, dates et suivis. Un message CJ en attente est chiffré, puis
   effacé après sa livraison ou au bout de 7 jours.
