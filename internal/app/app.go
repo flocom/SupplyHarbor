@@ -31,7 +31,7 @@ import (
 
 // Version du logiciel. L'augmenter sur la branche main publie une nouvelle version, que les
 // relais installés prennent tout seuls (voir .github/workflows/ci.yml).
-const Version = "1.4.0"
+const Version = "1.5.0"
 
 const keyTunnel = "tunnel" // tunnel définitif géré par le relais, chiffré
 

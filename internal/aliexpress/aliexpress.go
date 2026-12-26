@@ -27,6 +27,7 @@ const (
 	OpProduct  = "aliexpress.ds.product.get"
 	OpFreight  = "aliexpress.ds.freight.query"
 	OpSearch   = "aliexpress.ds.text.search"
+	OpImage    = "aliexpress.ds.image.searchV2"
 )
 
 const orderParam = "param_place_order_request4_open_api_d_t_o"
@@ -35,6 +36,7 @@ var allowed = map[string]supplier.Spec{
 	OpProduct:  {Class: supplier.Product, TTL: 30 * time.Minute, Stale: 2 * time.Hour},
 	OpFreight:  {Class: supplier.Freight, TTL: 30 * time.Minute, Stale: 2 * time.Hour},
 	OpSearch:   {Class: supplier.Search, TTL: 30 * time.Minute, Stale: 2 * time.Hour},
+	OpImage:    {Class: supplier.Search, TTL: 30 * time.Minute, Stale: 2 * time.Hour},
 	OpCreate:   {Class: supplier.Purchase},
 	OpOrder:    {Class: supplier.Tracking},
 	OpTracking: {Class: supplier.Tracking},
@@ -443,6 +445,9 @@ func (m *Module) Reduce(body []byte) []byte {
 func (*Module) Cacheable(r supplier.Request, p supplier.Reply) bool {
 	in := inner(p.Body, r.Op)
 	res := supplier.Map(in["result"])
+	if len(res) == 0 { // La recherche par texte rend « data » à la place.
+		res = supplier.Map(in["data"])
+	}
 	if len(res) == 0 {
 		return false
 	}

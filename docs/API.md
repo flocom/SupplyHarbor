@@ -119,7 +119,8 @@ function encaisse_relay_request( string $verb, string $path, ?array $data = null
 `access_token` ; ces noms, ainsi que `method`, `session` et `simplify`, sont refusés dans `params`.
 
 Méthodes autorisées : `aliexpress.ds.product.get`, `aliexpress.ds.freight.query`,
-`aliexpress.ds.text.search`, `aliexpress.ds.order.create`, `aliexpress.trade.ds.order.get`,
+`aliexpress.ds.text.search`, `aliexpress.ds.image.searchV2` (photo en base64, demande de 1 Mo au
+plus), `aliexpress.ds.order.create`, `aliexpress.trade.ds.order.get`,
 `aliexpress.ds.order.tracking.get`.
 
 ### POST /v1/cj/call
