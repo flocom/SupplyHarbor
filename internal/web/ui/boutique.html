@@ -1,38 +1,35 @@
+{{define "crumb"}}<a class="crumb" href="/admin/boutiques">{{icon "retour"}} Boutiques</a>{{end}}
+{{define "lead"}}<p class="lead">{{with .Data.Shop}}Code {{.Code}} {{if .KeyID}}<span class="tag ok">Reliée</span>{{else}}<span class="tag warn">Pas encore reliée</span>{{end}} {{if .Purchases}}<span class="tag ok">Achats activés</span>{{else}}<span class="tag">Achats désactivés</span>{{end}}{{end}}</p>{{end}}
+{{define "actions"}}<a class="button quiet" href="/admin/commandes?boutique={{.Data.Shop.ID}}">Voir ses commandes</a>{{end}}
 {{define "content"}}{{$csrf := .CSRF}}{{with .Data}}{{$h := .Shop}}{{$u := printf "/admin/boutiques/%d" $h.ID}}
 {{if or .Imports .Done}}<div class="note {{if .Imports}}warn{{else}}ok{{end}}" role="status"><p>{{.Done}} commande(s) importée(s).</p>
-{{if .Imports}}<p>Lignes refusées :</p><ul>{{range .Imports}}<li><code>{{.Line}}</code> : {{.Problem}}</li>{{end}}</ul>{{end}}</div>{{end}}
-<div class="card"><h2>Liaison avec Encaisse</h2>
-{{if $h.KeyID}}<p><span class="tag ok">Active</span> depuis le {{date $h.KeyAt}}.</p>{{else}}<p><span class="tag warn">Aucune liaison</span> La boutique ne peut pas encore utiliser le relais.</p>{{end}}
-<div class="row"><form method="post" action="{{$u}}/liaison"{{if $h.KeyID}} data-confirm="L'ancien code cessera tout de suite de fonctionner. Continuer ?"{{end}}><input type="hidden" name="csrf" value="{{$csrf}}"><button>{{if $h.KeyID}}Renouveler le code{{else}}Créer le code de liaison{{end}}</button></form>
-{{if $h.KeyID}}<form method="post" action="{{$u}}/revoquer" data-confirm="Couper la liaison de cette boutique ?"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="danger">Révoquer</button></form>{{end}}</div></div>
-<form class="card" method="post" action="{{$u}}/modes" data-confirm="Enregistrer ces réglages d'achat ?"><input type="hidden" name="csrf" value="{{$csrf}}">
+{{if .Imports}}<p>Lignes refusées :</p><ul>{{range .Imports}}<li><code>{{.Line}}</code> : {{.Problem}}</li>{{end}}</ul>{{end}}</div>{{end}}
+<div class="split"><div>
+<form class="card" method="post" action="{{$u}}/modes" data-confirm="Enregistrer ces réglages d'achat ?"><input type="hidden" name="csrf" value="{{$csrf}}">
 <h2>Achats</h2>
-<label class="check"><input type="checkbox" name="purchases"{{if $h.Purchases}} checked{{end}}><span>Autoriser les achats<small>Sans cette case, la boutique lit les produits et le suivi, mais ne commande rien. Chez AliExpress, un achat est toujours réel.</small></span></label>
-<label class="check"><input type="checkbox" name="real"{{if $h.RealMode}} checked{{end}}><span>Mode réel chez CJ<small>Décoché : CJ reçoit des commandes d'essai, jamais expédiées. Coché : ce sont de vraies commandes.</small></span></label>
-<label class="check"><input type="checkbox" name="balance"{{if $h.AllowBalance}} checked{{end}}><span>Autoriser le débit du solde CJ<small>Décoché : la commande est créée sans être payée, vous la payez dans CJ. Coché : la boutique peut débiter votre solde sans autre confirmation.</small></span></label>
+<label class="check"><input type="checkbox" name="purchases"{{if $h.Purchases}} checked{{end}}><span>Autoriser les achats<small>Éteint, la boutique lit les produits et le suivi, mais ne commande rien. Chez AliExpress, un achat est toujours réel.</small></span></label>
+<label class="check"><input type="checkbox" name="real"{{if $h.RealMode}} checked{{end}}><span>Mode réel chez CJ<small>Éteint : CJ reçoit des commandes d'essai, jamais expédiées. Allumé : ce sont de vraies commandes.</small></span></label>
+<label class="check"><input type="checkbox" name="balance"{{if $h.AllowBalance}} checked{{end}}><span>Autoriser le débit du solde CJ<small>Éteint : la commande est créée sans être payée, vous la payez dans CJ. Allumé : la boutique peut débiter votre solde sans autre confirmation.</small></span></label>
 <button>Enregistrer</button></form>
+{{template "caps" .Caps}}
+</div><div>
+<div class="card"><h2>Liaison avec Encaisse</h2>
+{{if $h.KeyID}}<p class="soft">Active depuis le {{date $h.KeyAt}}.</p>{{else}}<p>La boutique ne peut pas encore utiliser le relais. Créez son code, puis collez-le dans Encaisse.</p>{{end}}
+<div class="row"><form method="post" action="{{$u}}/liaison"{{if $h.KeyID}} data-confirm="L'ancien code cessera tout de suite de fonctionner. Continuer ?"{{end}}><input type="hidden" name="csrf" value="{{$csrf}}"><button{{if $h.KeyID}} class="quiet"{{end}}>{{if $h.KeyID}}Renouveler le code{{else}}Créer le code de liaison{{end}}</button></form>
+{{if $h.KeyID}}<form method="post" action="{{$u}}/revoquer" data-confirm="Couper la liaison de cette boutique ?"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="danger">Révoquer</button></form>{{end}}</div></div>
 <form class="card" method="post" action="{{$u}}"><input type="hidden" name="csrf" value="{{$csrf}}">
-<h2>Modifier</h2>
-<p>Code : <strong>{{$h.Code}}</strong> <span class="soft">(définitif)</span></p>
+<h2>Identité et comptes</h2>
 <label>Nom<input name="name" value="{{$h.Name}}" maxlength="60" required></label>
 <label>Adresse des messages CJ<input name="address" inputmode="url" value="{{$h.WebhookURL}}"></label>
 <label>Compte AliExpress<select name="ae"><option value="0">Aucun</option>{{range .AE}}<option value="{{.ID}}"{{if eq .ID $h.AEAccount}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
 <label>Compte CJ<select name="cj"><option value="0">Aucun</option>{{range .CJ}}<option value="{{.ID}}"{{if eq .ID $h.CJAccount}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
 <p class="soft">Changer de compte ne touche que les nouvelles commandes. Les anciennes restent suivies avec leur compte.</p>
 <button>Enregistrer</button></form>
-{{template "caps" .Caps}}
-<details class="card"><summary>Importer les commandes d'avant le relais</summary>
-<p>Pour garder leur suivi, collez une commande par ligne : la référence de la boutique, un point-virgule, puis le numéro du fournisseur.</p>
+</div></div>
+<details class="card fold"><summary>Importer les commandes d'avant le relais</summary>
+<p>Pour garder leur suivi, collez une commande par ligne : la référence de la boutique, un point-virgule, puis le numéro du fournisseur.</p>
 <form method="post" action="{{$u}}/import"><input type="hidden" name="csrf" value="{{$csrf}}">
-<label>Compte qui a passé ces commandes<select name="account" required>{{range .AE}}<option value="{{.ID}}">AliExpress : {{.Name}}</option>{{end}}{{range .CJ}}<option value="{{.ID}}">CJ : {{.Name}}</option>{{end}}</select></label>
+<label>Compte qui a passé ces commandes<select name="account" required>{{range .AE}}<option value="{{.ID}}">AliExpress : {{.Name}}</option>{{end}}{{range .CJ}}<option value="{{.ID}}">CJ : {{.Name}}</option>{{end}}</select></label>
 <label>Commandes<textarea name="lines" rows="8" spellcheck="false" placeholder="1042;2412250012345678900" required></textarea></label>
 <button>Importer</button></form></details>
-<p><a href="/admin/commandes?boutique={{$h.ID}}">Voir les commandes de cette boutique</a></p>
 {{end}}{{end}}
-{{define "caps"}}<form class="card" method="post" action="{{.Action}}"><input type="hidden" name="csrf" value="{{.CSRF}}">
-<h2>Plafonds par jour</h2>
-<p class="soft">Un champ vide retire le plafond. Les devises ne s'additionnent pas : dès qu'un montant est fixé, un achat dans une devise sans plafond est refusé.</p>
-<label>Nombre d'achats<input name="count" inputmode="numeric" value="{{.Count}}"></label>
-{{range .Rows}}<label>Montant en {{.Currency}}<input name="cap_{{.Currency}}" inputmode="decimal" value="{{.Amount}}"></label>{{end}}
-<div class="pair"><label>Autre devise<input name="new_currency" maxlength="3" placeholder="GBP" autocapitalize="characters"></label><label>Montant<input name="new_amount" inputmode="decimal"></label></div>
-<button>Enregistrer les plafonds</button></form>{{end}}

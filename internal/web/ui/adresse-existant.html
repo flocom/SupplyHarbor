@@ -1,18 +1,18 @@
 {{define "content"}}{{with .Data}}
 {{if not .Settings}}<ol class="steps"><li class="done">Code</li><li class="now">Adresse</li><li>Connexion</li><li>Vérification</li></ol>{{end}}
 {{if .Seen}}<section class="card"><h2>Adresse détectée</h2>
-<p>Une visite vient d'arriver par <strong>{{.Seen}}</strong>. Est-ce bien l'adresse du relais ?</p>
+<p>Une visite vient d'arriver par <strong>{{.Seen}}</strong>. Est-ce bien l'adresse du relais ?</p>
 <form method="post" action="{{.Base}}/confirmer"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="domaine" value="{{.Seen}}"><button>Oui, utiliser {{.Seen}}</button></form>
 <p class="soft">Sinon, ouvrez la bonne adresse dans un autre onglet, puis rechargez cette page.</p></section>
 {{else}}<section class="card">
 <h2>1. Ajoutez une adresse à votre tunnel</h2>
-<p>Dans Cloudflare Zero Trust, ouvrez votre tunnel et ajoutez un nom d'hôte public, de type HTTP, vers :</p>
+<p>Dans Cloudflare Zero Trust, ouvrez votre tunnel et ajoutez un nom d'hôte public, de type HTTP, vers :</p>
 <h3>cloudflared est installé directement sur ce serveur</h3>
 <div class="copy"><code id="svc">{{.Service}}</code><button type="button" class="quiet" data-copy="#svc">Copier</button></div>
 <h3>cloudflared tourne dans un conteneur Docker de ce serveur</h3>
-<p>Reliez d'abord ce conteneur au réseau du relais (mettez son nom à la place de NOM) :</p>
+<p>Reliez d'abord ce conteneur au réseau du relais (mettez son nom à la place de NOM) :</p>
 <div class="copy"><code id="net">docker network connect supplyharbor_default NOM</code><button type="button" class="quiet" data-copy="#net">Copier</button></div>
-<p>Puis utilisez cette adresse :</p>
+<p>Puis utilisez cette adresse :</p>
 <div class="copy"><code id="svc2">http://supplyharbor:8787</code><button type="button" class="quiet" data-copy="#svc2">Copier</button></div>
 <h2>2. Ouvrez cette nouvelle adresse dans un autre onglet</h2>
 <p data-poll="{{.Base}}/etat">Le relais la reconnaît tout seul à la première visite. En attente…</p></section>{{end}}

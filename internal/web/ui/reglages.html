@@ -1,31 +1,34 @@
 {{define "content"}}{{$csrf := .CSRF}}{{with .Data}}{{$d := .}}
-<div class="card"><h2>Adresse publique</h2><p><strong>{{.Address}}</strong> <span class="soft">Tunnel {{.Tunnel}}</span></p>
-<p>Si vous la changez, il faudra modifier l'adresse de retour chez AliExpress et renouveler le code de liaison des boutiques.</p>
-<p><a class="button quiet" href="/admin/reglages/adresse">Changer l'adresse</a></p></div>
-<div class="card"><h2>Connexion</h2>
-{{if .Team}}<p><span class="tag ok">Cloudflare</span> {{.Who}}</p><p>Équipe : <strong>{{.Team}}</strong>. Pour autoriser un autre e-mail, modifiez la règle de l'application dans Cloudflare Zero Trust.</p>
+<section class="card setting"><div><h2>Adresse publique</h2><p class="soft">C'est par elle qu'AliExpress, CJ et vos boutiques joignent le relais.</p></div>
+<div><p><strong>{{.Address}}</strong> <span class="tag {{if eq .Tunnel "connecté"}}ok{{end}}">Tunnel {{.Tunnel}}</span></p>
+<p class="soft">Si vous la changez, il faudra modifier l'adresse de retour chez AliExpress et renouveler le code de liaison des boutiques.</p>
+<p><a class="button quiet" href="/admin/reglages/adresse">Changer l'adresse</a></p></div></section>
+<section class="card setting"><div><h2>Connexion</h2><p class="soft">Qui peut ouvrir cette administration.</p></div>
+<div>{{if .Team}}<p><strong>{{.Who}}</strong> <span class="tag ok">Cloudflare</span></p><p>Équipe {{.Team}}. Pour autoriser un autre e-mail, modifiez la règle de l'application dans Cloudflare Zero Trust.</p>
 <p><a class="button quiet" href="/admin/reglages/acces">Relier une autre application</a></p>
 {{else}}<p class="note warn">Ce relais s'ouvre encore avec un mot de passe. En passant à Cloudflare, le mot de passe sera effacé.</p>
-<p><a class="button" href="/admin/reglages/acces">Passer à Cloudflare</a></p>{{end}}</div>
-<div class="card"><h2>Sauvegardes</h2><p>Une par jour, les 7 dernières sont gardées sur le serveur. Un seul fichier suffit pour tout remettre en place.</p>
-<p class="note warn">Une sauvegarde contient tous vos accès. Copiez-en une ailleurs que sur ce serveur, dans un endroit sûr, et ne l'envoyez à personne.</p>
-{{if .Backups}}<form method="post" action="/admin/reglages/sauvegarde/telecharger"><input type="hidden" name="csrf" value="{{$csrf}}">
+<p><a class="button" href="/admin/reglages/acces">Passer à Cloudflare</a></p>{{end}}</div></section>
+<section class="card setting"><div><h2>Sauvegardes</h2><p class="soft">Une par jour, les 7 dernières sont gardées sur le serveur. Un seul fichier suffit pour tout remettre en place.</p></div>
+<div>{{if .Backups}}<form method="post" action="/admin/reglages/sauvegarde/telecharger"><input type="hidden" name="csrf" value="{{$csrf}}">
 <label>Sauvegarde<select name="name">{{range .Backups}}<option>{{.}}</option>{{end}}</select></label>
 <button>Télécharger</button></form>{{else}}<p class="soft">Aucune pour l'instant.</p>{{end}}
-<form method="post" action="/admin/reglages/sauvegarde"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="quiet">Sauvegarder maintenant</button></form></div>
-<div class="card"><h2>Mises à jour</h2><p>Version installée : <strong>{{.Version}}</strong> <span class="tag{{if not .Manual}} ok{{end}}">{{if .Manual}}Manuel{{else}}Automatique{{end}}</span></p>
-<p>{{if .Manual}}Le relais ne change de version que si vous le demandez.{{else}}Le relais cherche une nouvelle version chaque heure. Il termine les achats en cours, puis redémarre en quelques secondes.{{end}} Si une version ne démarre pas, il revient à la précédente.</p>
+<form class="actions" method="post" action="/admin/reglages/sauvegarde"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="quiet">Sauvegarder maintenant</button></form>
+<p class="note warn">Une sauvegarde contient tous vos accès. Copiez-en une ailleurs que sur ce serveur, dans un endroit sûr, et ne l'envoyez à personne.</p></div></section>
+<section class="card setting"><div><h2>Mises à jour</h2><p class="soft">Si une version ne démarre pas, le relais revient à la précédente.</p></div>
+<div><p>Version installée : <strong>{{.Version}}</strong> <span class="tag{{if not .Manual}} ok{{end}}">{{if .Manual}}Manuel{{else}}Automatique{{end}}</span></p>
+<p>{{if .Manual}}Le relais ne change de version que si vous le demandez.{{else}}Le relais cherche une nouvelle version chaque heure. Il termine les achats en cours, puis redémarre en quelques secondes.{{end}}</p>
 <div class="row actions"><form method="post" action="/admin/reglages/maj/maintenant"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="quiet">Chercher maintenant</button></form>
-<form method="post" action="/admin/reglages/maj"><input type="hidden" name="csrf" value="{{$csrf}}">{{if .Manual}}<button>Activer l'automatique</button>{{else}}<input type="hidden" name="off" value="1"><button class="quiet">Passer en manuel</button>{{end}}</form></div></div>
-<div class="card"><h2>Alertes Telegram</h2><p>Facultatif. Le relais envoie seulement des messages : un robot déjà utilisé par une boutique convient.</p>
-<form method="post" action="/admin/reglages/telegram"><input type="hidden" name="csrf" value="{{$csrf}}">
+<form method="post" action="/admin/reglages/maj"><input type="hidden" name="csrf" value="{{$csrf}}">{{if .Manual}}<button>Activer l'automatique</button>{{else}}<input type="hidden" name="off" value="1"><button class="quiet">Passer en manuel</button>{{end}}</form></div></div></section>
+<section class="card setting"><div><h2>Alertes Telegram</h2><p class="soft">Facultatif. Le relais envoie seulement des messages : un robot déjà utilisé par une boutique convient.</p>{{if .Telegram}}<p><span class="tag ok">Activées</span></p>{{end}}</div>
+<div><form method="post" action="/admin/reglages/telegram"><input type="hidden" name="csrf" value="{{$csrf}}">
 <label>Jeton du robot <small>{{if .Telegram}}Déjà enregistré. Laissez vide pour le garder.{{else}}Donné par @BotFather.{{end}}</small><input type="password" name="token" autocomplete="off"{{if not .Telegram}} required{{end}}></label>
 <label>Destinataire <small>Votre numéro de discussion, ou @nom_du_canal.</small><input name="chat" value="{{.Chat}}" autocomplete="off" required></label>
 <button>Enregistrer</button></form>
 {{if .Telegram}}<div class="row actions"><form method="post" action="/admin/reglages/telegram/essai"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="quiet">Envoyer un essai</button></form>
-<form method="post" action="/admin/reglages/telegram" data-confirm="Couper les alertes Telegram ?"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="off" value="1"><button class="danger">Couper</button></form></div>{{end}}</div>
-<form class="card" method="post" action="/admin/reglages/fuseau"><input type="hidden" name="csrf" value="{{$csrf}}"><h2>Fuseau horaire</h2>
-<label>Fuseau <small>Il décide de l'heure affichée et du début de journée des plafonds.</small><input name="zone" value="{{.Zone}}" list="fuseaux" required></label>
+<form method="post" action="/admin/reglages/telegram" data-confirm="Couper les alertes Telegram ?"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="off" value="1"><button class="danger">Couper</button></form></div>{{end}}</div></section>
+<section class="card setting"><div><h2>Fuseau horaire</h2><p class="soft">Il décide de l'heure affichée et du début de journée des plafonds.</p></div>
+<form method="post" action="/admin/reglages/fuseau"><input type="hidden" name="csrf" value="{{$csrf}}">
+<label>Fuseau<input name="zone" value="{{.Zone}}" list="fuseaux" required></label>
 <datalist id="fuseaux">{{range .Zones}}<option value="{{.}}">{{end}}</datalist>
-<button>Enregistrer</button></form>
+<button>Enregistrer</button></form></section>
 {{end}}{{end}}

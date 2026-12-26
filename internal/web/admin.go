@@ -254,6 +254,17 @@ type homeData struct {
 	Tunnel   label
 	Address  string
 	Legacy   bool
+	Chart    chart
+	Broken   []*accountView // comptes qui demandent une action
+}
+
+// Todo compte ce qui attend l'administrateur.
+func (d homeData) Todo() int {
+	n := len(d.Alerts) + len(d.Broken)
+	for _, c := range []int{d.Counts.Uncertain, d.Counts.Unassigned, d.Counts.Failed} {
+		n += min(c, 1)
+	}
+	return n
 }
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
@@ -277,6 +288,17 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		s.broken(w, r, err)
 		return
 	}
+	for _, a := range d.Accounts {
+		if a.Tag().Class == "bad" || a.Tag().Text == "À connecter" || a.Soon {
+			d.Broken = append(d.Broken, a)
+		}
+	}
+	days, err := s.Relay.Calls("", chartDays)
+	if err != nil {
+		s.broken(w, r, err)
+		return
+	}
+	d.Chart = newChart(days, s.Now().In(s.Relay.Zone()), "")
 	switch t := s.Host.TunnelState(); t {
 	case "connecté":
 		d.Tunnel = label{"Tunnel connecté", "ok"}

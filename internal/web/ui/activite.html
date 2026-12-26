@@ -1,15 +1,17 @@
+{{define "lead"}}<p class="lead">Ce que les boutiques demandent, et ce que le relais évite d'envoyer aux fournisseurs.</p>{{end}}
 {{define "content"}}{{with .Data}}{{$d := .}}
-{{if .Pauses}}<h2>Pauses en cours</h2>{{range .Pauses}}<p class="note warn">{{.Name}} : lectures en pause jusqu'au {{date .Until}}. Les achats et le suivi continuent.</p>{{end}}{{end}}
-<h2>Appels des 14 derniers jours</h2>
-{{if .Days}}<div class="card"><p class="soft">« Évités » : le relais avait déjà la réponse, aucun appel n'est parti chez le fournisseur.</p>
+{{if .Pauses}}{{range .Pauses}}<p class="note warn">{{.Name}} : lectures en pause jusqu'au {{date .Until}}. Les achats et le suivi continuent.</p>{{end}}{{end}}
+{{if .Days}}<section class="card"><div class="row between"><h2>Demandes des 14 derniers jours</h2>{{template "legend"}}</div>{{template "chart" .Chart}}
+<p class="soft">« Évités » : le relais avait déjà la réponse, aucun appel n'est parti chez le fournisseur. Choisissez un jour pour voir son détail.</p></section>
+<details class="card fold"><summary>Les mêmes chiffres en tableau</summary>
 <table class="cards"><thead><tr><th>Jour</th><th class="num">Appels</th><th class="num">Évités</th><th class="num">Erreurs</th><th class="num">Bloqués</th></tr></thead><tbody>
-{{range .Days}}<tr><td data-l="Jour"><a href="/admin/activite?jour={{.Day}}"{{if eq .Day $d.Day}} aria-current="true"{{end}}>{{.Day}}</a></td><td class="num" data-l="Appels">{{.N}}</td><td class="num" data-l="Évités">{{.Saved}}</td><td class="num" data-l="Erreurs">{{.Errors}}</td><td class="num" data-l="Bloqués">{{.Limited}}</td></tr>{{end}}
-</tbody></table></div>
-<h2>Détail du {{.Day}}</h2>
-<div class="card"><table class="cards"><thead><tr><th>Compte</th><th>Boutique</th><th class="num">Appels</th><th class="num">Évités</th><th class="num">Erreurs</th><th class="num">Bloqués</th></tr></thead><tbody>
-{{range .Calls}}<tr><td data-l="Compte">{{$d.Account .Account}}</td><td data-l="Boutique">{{$d.Shop .Shop}}</td><td class="num" data-l="Appels">{{.N}}</td><td class="num" data-l="Évités">{{.Saved}}</td><td class="num" data-l="Erreurs">{{.Errors}}</td><td class="num" data-l="Bloqués">{{.Limited}}</td></tr>{{end}}
-</tbody></table></div>{{else}}<p class="card">Aucun appel.</p>{{end}}
-<h2>Dernières erreurs</h2>
-{{if .Errors}}<div class="card"><table class="cards"><thead><tr><th>Date</th><th>Compte</th><th>Boutique</th><th>Opération</th><th>Code</th></tr></thead><tbody>
-{{range .Errors}}<tr><td data-l="Date">{{date .At}}</td><td data-l="Compte">{{$d.Account .Account}}</td><td data-l="Boutique">{{$d.Shop .Shop}}</td><td data-l="Opération">{{.Op}}</td><td data-l="Code">{{.Code}}</td></tr>{{end}}
-</tbody></table></div>{{else}}<p class="card">Aucune erreur récente.</p>{{end}}{{end}}{{end}}
+{{range .Days}}<tr><td data-l="Jour"><a href="/admin/activite?jour={{.Day}}">{{day .Day}}</a></td><td class="num" data-l="Appels">{{num .N}}</td><td class="num" data-l="Évités">{{num .Saved}}</td><td class="num" data-l="Erreurs">{{num .Errors}}</td><td class="num" data-l="Bloqués">{{num .Limited}}</td></tr>{{end}}
+</tbody></table></details>
+<div class="sect" id="detail"><h2>Détail du {{day .Day}}</h2></div>
+<div class="card table"><table class="cards"><thead><tr><th>Compte</th><th>Boutique</th><th class="num">Appels</th><th class="num">Évités</th><th class="num">Erreurs</th><th class="num">Bloqués</th></tr></thead><tbody>
+{{range .Calls}}<tr><td data-l="Compte">{{$d.Account .Account}}</td><td data-l="Boutique">{{$d.Shop .Shop}}</td><td class="num" data-l="Appels">{{num .N}}</td><td class="num" data-l="Évités">{{num .Saved}}</td><td class="num" data-l="Erreurs">{{num .Errors}}</td><td class="num" data-l="Bloqués">{{num .Limited}}</td></tr>{{end}}
+</tbody></table></div>{{else}}<div class="card empty">{{icon "activite"}}<p>Aucun appel pour l'instant. L'activité s'affichera dès qu'une boutique utilisera le relais.</p></div>{{end}}
+<div class="sect"><h2>Dernières erreurs</h2></div>
+{{if .Errors}}<div class="card table"><table class="cards"><thead><tr><th>Opération</th><th>Code</th><th>Compte</th><th>Boutique</th><th>Date</th></tr></thead><tbody>
+{{range .Errors}}<tr><td data-l="Opération">{{.Op}}</td><td data-l="Code"><code>{{.Code}}</code></td><td data-l="Compte">{{$d.Account .Account}}</td><td data-l="Boutique">{{$d.Shop .Shop}}</td><td data-l="Date">{{date .At}}</td></tr>{{end}}
+</tbody></table></div>{{else}}<div class="card calm"><span class="dot ok">{{icon "ok"}}</span><p>Aucune erreur récente.</p></div>{{end}}{{end}}{{end}}

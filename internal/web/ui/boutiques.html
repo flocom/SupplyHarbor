@@ -1,19 +1,19 @@
+{{define "lead"}}<p class="lead">{{if .Data.Shops}}{{plural (len .Data.Shops) "boutique passe" "boutiques passent"}} par le relais.{{else}}Chaque boutique reçoit son propre code de liaison.{{end}}</p>{{end}}
 {{define "content"}}{{$csrf := .CSRF}}{{with .Data}}{{$d := .}}
-{{if .Shops}}<div class="card"><p class="soft">{{plural (len .Shops) "boutique" "boutiques"}}. <a href="#ajouter">Ajouter une boutique</a></p>
-<table class="cards"><thead><tr><th>Boutique</th><th>Code</th><th>Liaison</th><th>Achats</th><th>AliExpress</th><th>CJ</th></tr></thead><tbody>
-{{range .Shops}}<tr><td data-l="Boutique"><a href="/admin/boutiques/{{.ID}}">{{.Name}}</a></td><td data-l="Code">{{.Code}}</td>
+<details class="add" id="ajouter"{{if not .Shops}} open{{end}}><summary>{{icon "plus"}} Ajouter une boutique</summary>
+<form class="card" method="post" action="/admin/boutiques"><input type="hidden" name="csrf" value="{{$csrf}}">
+<label>Nom<input name="name" maxlength="60" required></label>
+<label>Code court <small>2 à 8 lettres ou chiffres. Il est ajouté devant chaque numéro de commande envoyé aux fournisseurs : il est donc définitif.</small><input name="code" maxlength="8" pattern="[A-Za-z0-9]{2,8}" autocapitalize="characters" required></label>
+<label>Adresse de la boutique <small>Par exemple https://maboutique.fr. Le relais y transmet les messages de CJ.</small><input name="address" inputmode="url" placeholder="https://"></label>
+<div class="fields"><label>Compte AliExpress<select name="ae"><option value="0">Aucun</option>{{range .AE}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
+<label>Compte CJ<select name="cj"><option value="0">Aucun</option>{{range .CJ}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label></div>
+<p class="soft">Une nouvelle boutique ne peut rien acheter tant que vous ne l'autorisez pas.</p>
+<button>Ajouter la boutique</button></form></details>
+{{if .Shops}}<div class="card table"><table class="cards"><thead><tr><th>Boutique</th><th>Liaison</th><th>Achats</th><th>AliExpress</th><th>CJ</th></tr></thead><tbody>
+{{range .Shops}}<tr><td data-l="Boutique"><a href="/admin/boutiques/{{.ID}}">{{.Name}}</a> <small>{{.Code}}</small></td>
 <td data-l="Liaison">{{if .KeyID}}<span class="tag ok">Active</span>{{else}}<span class="tag warn">À créer</span>{{end}}</td>
 <td data-l="Achats">{{if .Purchases}}<span class="tag ok">Activés</span>{{else}}<span class="tag">Désactivés</span>{{end}}</td>
 <td data-l="AliExpress">{{if .AEAccount}}{{$d.Account .AEAccount}}{{else}}—{{end}}</td>
 <td data-l="CJ">{{if .CJAccount}}{{$d.Account .CJAccount}} <small>{{if .RealMode}}mode réel{{else}}mode d'essai{{end}}</small>{{else}}—{{end}}</td></tr>{{end}}
 </tbody></table></div>{{end}}
-<details class="card" id="ajouter"{{if not .Shops}} open{{end}}><summary>Ajouter une boutique</summary>
-<form method="post" action="/admin/boutiques"><input type="hidden" name="csrf" value="{{$csrf}}">
-<label>Nom<input name="name" maxlength="60" required></label>
-<label>Code court <small>2 à 8 lettres ou chiffres. Il est ajouté devant chaque numéro de commande envoyé aux fournisseurs : il est donc définitif.</small><input name="code" maxlength="8" pattern="[A-Za-z0-9]{2,8}" autocapitalize="characters" required></label>
-<label>Adresse de la boutique <small>Par exemple https://maboutique.fr. Le relais y transmet les messages de CJ.</small><input name="address" inputmode="url" placeholder="https://"></label>
-<label>Compte AliExpress<select name="ae"><option value="0">Aucun</option>{{range .AE}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
-<label>Compte CJ<select name="cj"><option value="0">Aucun</option>{{range .CJ}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
-<p class="soft">Une nouvelle boutique ne peut rien acheter tant que vous ne l'autorisez pas.</p>
-<button>Ajouter la boutique</button></form></details>
 {{end}}{{end}}
