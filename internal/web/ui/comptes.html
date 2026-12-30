@@ -39,7 +39,7 @@
 {{template "ip" .IP}}
 <button>Ajouter le compte</button></form></details>
 {{end}}{{end}}
-{{define "account"}}{{$t := .Tag}}<article class="card acct"><header>{{template "supplier-logo" .Supplier}}<div><h3><a href="/admin/comptes/{{.ID}}">{{.Name}}</a></h3>{{if .ExtLabel}}<small>{{.ExtLabel}}</small>{{end}}</div><span class="tag {{$t.Class}}">{{$t.Text}}</span></header>
+{{define "account"}}{{$t := .Tag}}<article class="card acct"><header>{{template "supplier-logo" .Supplier}}<div><h3><a href="/admin/comptes/{{.ID}}">{{cut .Name}}</a></h3>{{if .ExtLabel}}<small>{{.ExtLabel}}</small>{{end}}</div><span class="tag {{$t.Class}}">{{$t.Text}}</span></header>
 <dl>{{if .AppName}}<dt>Application</dt><dd>{{.AppName}}</dd>{{end}}
 {{if .Limit}}<dt>À reconnecter avant</dt><dd>{{if .Soon}}<span class="tag bad">{{date .Limit}}</span>{{else}}{{date .Limit}}{{end}}</dd>{{end}}
 {{if .BalanceAt}}<dt>Solde</dt><dd>{{money .Balance}} USD</dd>{{end}}

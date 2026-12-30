@@ -1,5 +1,6 @@
 {{define "crumb"}}<a class="crumb" href="/admin/comptes">{{icon "retour"}} Comptes</a>{{end}}
 {{define "lead"}}<p class="lead"><span class="tag {{.Data.A.Tag.Class}}">{{.Data.A.Tag.Text}}</span></p>{{end}}
+{{define "actions"}}<a class="button quiet" href="/admin/activite?compte={{.Data.A.ID}}">Son activité</a>{{end}}
 {{define "content"}}{{$csrf := .CSRF}}{{with .Data}}{{$a := .A}}{{$cj := eq $a.Supplier "cj"}}{{$u := printf "/admin/comptes/%d" $a.ID}}
 {{if $a.SuspendedAt}}<div class="note bad"><p>CJ a suspendu l'accès API de ce compte, souvent après 30 jours sans achat.</p>
 <ol><li>Ouvrez CJ avec ce compte, puis la page « API ».</li><li>Réactivez l'accès.</li><li>Cliquez ici.</li></ol>

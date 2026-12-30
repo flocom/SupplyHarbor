@@ -1,6 +1,6 @@
 {{define "crumb"}}<a class="crumb" href="/admin/boutiques">{{icon "retour"}} Boutiques</a>{{end}}
 {{define "lead"}}<p class="lead">{{with .Data.Shop}}Code {{.Code}} {{if .KeyID}}<span class="tag ok">Reliée</span>{{else}}<span class="tag warn">Pas encore reliée</span>{{end}} {{if .Purchases}}<span class="tag ok">Achats activés</span>{{else}}<span class="tag">Achats désactivés</span>{{end}}{{end}}</p>{{end}}
-{{define "actions"}}<a class="button quiet" href="/admin/commandes?boutique={{.Data.Shop.ID}}">Voir ses commandes</a>{{end}}
+{{define "actions"}}<div class="row"><a class="button quiet" href="/admin/activite?boutique={{.Data.Shop.ID}}">Son activité</a><a class="button quiet" href="/admin/commandes?boutique={{.Data.Shop.ID}}">Ses commandes</a></div>{{end}}
 {{define "content"}}{{$csrf := .CSRF}}{{with .Data}}{{$h := .Shop}}{{$u := printf "/admin/boutiques/%d" $h.ID}}
 {{if or .Imports .Done}}<div class="note {{if .Imports}}warn{{else}}ok{{end}}" role="status"><p>{{.Done}} commande(s) importée(s).</p>
 {{if .Imports}}<p>Lignes refusées :</p><ul>{{range .Imports}}<li><code>{{.Line}}</code> : {{.Problem}}</li>{{end}}</ul>{{end}}</div>{{end}}

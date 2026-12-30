@@ -91,6 +91,7 @@ func (s *Service) purchase(ctx context.Context, shop *Shop, mod supplier.Supplie
 	}
 	// À partir d'ici, la boutique peut se déconnecter : l'achat va au bout et son résultat est gardé.
 	bg := context.WithoutCancel(ctx)
+	traceOf(ctx).belongs(id, a.ID)
 	defer func() {
 		s.mu.Lock()
 		delete(s.flying, id)

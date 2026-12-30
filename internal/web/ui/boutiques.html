@@ -9,11 +9,11 @@
 <label>Compte CJ<select name="cj"><option value="0">Aucun</option>{{range .CJ}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label></div>
 <p class="soft">Une nouvelle boutique ne peut rien acheter tant que vous ne l'autorisez pas.</p>
 <button>Ajouter la boutique</button></form></details>
-{{if .Shops}}<div class="card table"><table class="cards"><thead><tr><th>Boutique</th><th>Liaison</th><th>Achats</th><th>AliExpress</th><th>CJ</th></tr></thead><tbody>
-{{range .Shops}}<tr><td data-l="Boutique"><a href="/admin/boutiques/{{.ID}}">{{.Name}}</a> <small>{{.Code}}</small></td>
+{{if .Shops}}<div class="card table"><div class="over"><table class="cards"><thead><tr><th>Boutique</th><th>Liaison</th><th>Achats</th><th>AliExpress</th><th>CJ</th></tr></thead><tbody>
+{{range .Shops}}<tr><td data-l="Boutique"><span class="stowed"><span class="logo code" title="Code court">{{.Code}}</span><a href="/admin/boutiques/{{.ID}}">{{.Name}}</a></span></td>
 <td data-l="Liaison">{{if .KeyID}}<span class="tag ok">Active</span>{{else}}<span class="tag warn">À créer</span>{{end}}</td>
 <td data-l="Achats">{{if .Purchases}}<span class="tag ok">Activés</span>{{else}}<span class="tag">Désactivés</span>{{end}}</td>
-<td data-l="AliExpress">{{if .AEAccount}}{{$d.Account .AEAccount}}{{else}}—{{end}}</td>
-<td data-l="CJ">{{if .CJAccount}}{{$d.Account .CJAccount}} <small>{{if .RealMode}}mode réel{{else}}mode d'essai{{end}}</small>{{else}}—{{end}}</td></tr>{{end}}
-</tbody></table></div>{{end}}
+<td data-l="AliExpress">{{if .AEAccount}}{{cut ($d.Account .AEAccount)}}{{else}}—{{end}}</td>
+<td data-l="CJ">{{if .CJAccount}}{{cut ($d.Account .CJAccount)}} <small>{{if .RealMode}}mode réel{{else}}mode d'essai{{end}}</small>{{else}}—{{end}}</td></tr>{{end}}
+</tbody></table></div></div>{{end}}
 {{end}}{{end}}

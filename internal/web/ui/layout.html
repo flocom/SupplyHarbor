@@ -2,36 +2,41 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#eff2f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0d11" media="(prefers-color-scheme: dark)">
 <title>{{.Title}} · SupplyHarbor</title>
 <link rel="icon" href="{{asset "logo.svg"}}">
 <link rel="stylesheet" href="{{asset "style.css"}}">
 <script src="{{asset "app.js"}}" defer></script>
 </head>
-{{if .Nav}}{{$nav := .Nav}}<body>
+{{if .Nav}}{{$nav := .Nav}}<body class="app">
 <a class="skip" href="#contenu">Aller au contenu</a>
-<div class="frame">
-<div class="top"><a class="brand" href="/admin"><img src="{{asset "logo.svg"}}" alt="" width="28" height="28"> SupplyHarbor</a>
-<button type="button" popovertarget="menu">{{icon "menu"}} Menu{{if .Waiting}}<span class="badge">{{.Waiting}}</span>{{end}}</button></div>
-<div class="side" id="menu" popover>
-<a class="brand" href="/admin"><img src="{{asset "logo.svg"}}" alt="" width="30" height="30"> SupplyHarbor</a>
-<nav aria-label="Rubriques">{{range $i, $sec := .Menu}}
-<p class="group">{{if $i}}Configuration{{else}}Suivi{{end}}</p>
-{{range $sec}}<a href="{{.Href}}"{{if eq $nav .ID}} aria-current="page"{{end}}>{{icon .ID}} {{.Text}}{{if .Badge}}<span class="badge" title="À traiter">{{.Badge}}</span>{{end}}</a>
-{{end}}{{end}}</nav>
-<div class="who">{{if .Who}}<span>{{.Who}}</span><a href="/cdn-cgi/access/logout">{{icon "sortir"}} Déconnexion</a>{{else}}<form method="post" action="/admin/deconnexion"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>{{icon "sortir"}} Déconnexion</button></form>{{end}}</div>
+<div class="side">
+<a class="brand" href="/admin"><img src="{{asset "logo.svg"}}" alt="" width="32" height="32"> SupplyHarbor</a>
+<nav aria-label="Rubriques">{{range .Menu}}<ul>
+{{range .}}<li><a href="{{.Href}}"{{if eq $nav .ID}} aria-current="page"{{end}}>{{icon .ID}} {{.Text}}{{if .Badge}}<span class="badge" title="À traiter">{{.Badge}}</span>{{end}}</a></li>
+{{end}}</ul>{{end}}</nav>
+{{template "who" .}}
 </div>
-<div>
-{{if and .Stopped (ne .Nav "accueil")}}<div class="halt" role="status">{{icon "stop"}} Arrêt d'urgence en cours : aucun achat ne part. <a href="/admin">Gérer</a></div>{{end}}
+<div class="view">
+{{if and .Stopped (ne .Nav "accueil")}}<div class="halt" role="status">{{icon "stop"}} <span>Arrêt d'urgence en cours : aucun achat ne part.</span> <a href="/admin">Gérer</a></div>{{end}}
 {{template "page" .}}
-</div></div>
+</div>
+<nav class="tabbar" aria-label="Onglets">{{range .Menu}}{{range .}}{{if or (eq .ID "accueil") (eq .ID "commandes") (eq .ID "activite") (eq .ID "boutiques")}}<a href="{{.Href}}"{{if eq $nav .ID}} aria-current="page"{{end}}><span class="ic">{{icon .ID}}{{if .Badge}}<span class="badge">{{.Badge}}</span>{{end}}</span>{{.Text}}</a>{{end}}{{end}}{{end}}
+<button type="button" popovertarget="plus"{{if or (eq $nav "webhooks") (eq $nav "comptes") (eq $nav "reglages")}} class="here"{{end}}><span class="ic">{{icon "autres"}}{{range .Menu}}{{range .}}{{if and .Badge (eq .ID "webhooks")}}<span class="badge">{{.Badge}}</span>{{end}}{{end}}{{end}}</span>Plus</button></nav>
+<div class="sheet" id="plus" popover aria-label="Autres rubriques">
+<nav class="group" aria-label="Autres rubriques">{{range .Menu}}{{range .}}{{if or (eq .ID "webhooks") (eq .ID "comptes") (eq .ID "reglages")}}<a class="cell" href="{{.Href}}"{{if eq $nav .ID}} aria-current="page"{{end}}><span class="pip">{{icon .ID}}</span><span class="grow">{{.Text}}</span>{{if .Badge}}<span class="badge" title="À traiter">{{.Badge}}</span>{{end}}{{icon "suite"}}</a>{{end}}{{end}}{{end}}</nav>
+{{template "who" .}}
+</div>
 {{else}}<body class="solo">
-<div class="mast"><a class="brand" href="/admin"><img src="{{asset "logo.svg"}}" alt="" width="30" height="30"> SupplyHarbor</a></div>
+<div class="mast"><a class="brand" href="/admin"><img src="{{asset "logo.svg"}}" alt="" width="36" height="36"> SupplyHarbor</a></div>
 {{template "page" .}}
 {{end}}</body>
 </html>{{end}}
+{{define "who"}}<div class="who">{{if .Who}}<span>{{.Who}}</span><a href="/cdn-cgi/access/logout">{{icon "sortir"}} Déconnexion</a>{{else}}<form method="post" action="/admin/deconnexion"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>{{icon "sortir"}} Déconnexion</button></form>{{end}}</div>{{end}}
 {{define "page"}}<main id="contenu">
-<div class="head"><div>{{block "crumb" .}}{{end}}<h1>{{.Title}}</h1>{{block "lead" .}}{{end}}</div>{{block "actions" .}}{{end}}</div>
+<div class="head"><div>{{block "crumb" .}}{{end}}<h1>{{cut .Title}}</h1>{{block "lead" .}}{{end}}</div>{{block "actions" .}}{{end}}</div>
 {{if .Flash}}<p class="note ok" role="status">{{.Flash}}</p>{{end}}
 {{if .Error}}<p class="note bad" role="alert">{{.Error}}</p>{{end}}
 {{template "content" .}}
@@ -40,10 +45,24 @@
 <div class="copy"><code id="ip-serveur">{{.}}</code><button type="button" class="quiet" data-copy="#ip-serveur">Copier</button></div>
 <p class="soft">Si vous changez de serveur ou d'accès Internet, déclarez la nouvelle.</p>
 {{else}}<p class="soft">Adresse IP de ce serveur : introuvable pour l'instant. Rechargez la page dans quelques secondes.</p>{{end}}{{end}}
-{{define "chart"}}<div class="plot"><span class="top-v">{{num .Top}}</span><div class="days">{{range .Bars}}
-<a href="/admin/activite?jour={{.Day}}#detail"{{if .Picked}} aria-current="true"{{end}} aria-label="{{.Short}} : {{.Calls}} appels, {{.Saved}} évités"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">{{if .CallsH}}<rect class="c" x="18" y="{{.CallsY}}" width="64" height="{{.CallsH}}"/>{{end}}{{if .SavedH}}<rect class="s" x="18" y="{{.SavedY}}" width="64" height="{{.SavedH}}"/>{{end}}</svg><b>{{if .Labelled}}{{.Short}}{{end}}</b><span class="tip"><strong>{{.Short}}</strong><br>{{num .Calls}} appels<br>{{num .Saved}} évités</span></a>{{end}}
+{{define "chart"}}<div class="plot"><span class="top-v">{{num .Top}}</span><div class="bars days">{{range .Bars}}
+<a href="/admin/activite?vue=chiffres&amp;jour={{.Day}}"{{if .Picked}} aria-current="true"{{end}} aria-label="{{day .Day}} : {{.Calls}} appels, {{.Saved}} évités"><svg aria-hidden="true">{{if .CallsH}}<rect class="c" x="18%" y="{{.CallsY}}%" width="64%" height="{{.CallsH}}%" rx="3"/>{{end}}{{if .SavedH}}<rect class="s" x="18%" y="{{.SavedY}}%" width="64%" height="{{.SavedH}}%" rx="3"/>{{end}}</svg><b>{{if .Labelled}}{{.Short}}{{end}}</b><span class="tip"><strong>{{.Short}}</strong>{{num .Calls}} {{word .Calls "appel" "appels"}}<br>{{num .Saved}} {{word .Saved "évité" "évités"}}</span></a>{{end}}
 </div></div>{{end}}
-{{define "legend"}}<div class="legend"><span><i></i>Appels aux fournisseurs</span><span><i class="s"></i>Évités par le relais</span></div>{{end}}
+{{define "hours"}}<div class="plot"><span class="top-v">{{num .Top}}</span><div class="bars hours" role="img" aria-label="{{num .Total}} demandes réparties heure par heure">{{range .Bars}}
+<span class="col{{if .Now}} now{{end}}{{if .Pending}} later{{end}}"><svg aria-hidden="true">{{if .CallsH}}<rect class="c" x="14%" y="{{.CallsY}}%" width="72%" height="{{.CallsH}}%" rx="2"/>{{end}}{{if .SavedH}}<rect class="s" x="14%" y="{{.SavedY}}%" width="72%" height="{{.SavedH}}%" rx="2"/>{{end}}</svg><b>{{if .Fail}}<i class="fail"></i>{{end}}{{if .Labelled}}{{.Label}}{{end}}</b>{{if not .Pending}}<span class="tip"><strong>{{.Label}}</strong>{{num .Asked}} {{word .Asked "demande" "demandes"}}<br>{{num .Saved}} {{word .Saved "servie" "servies"}} par le relais{{if .Fail}}<br>{{num .Fail}} en erreur{{end}}</span>{{end}}</span>{{end}}</div></div>{{end}}
+{{define "legend"}}<div class="legend"><span><i class="s"></i>Servies par le relais</span><span><i></i>Fournisseur</span>{{if .}}<span><i class="f"></i>Heure avec erreur</span>{{end}}</div>{{end}}
+{{define "event"}}<details class="event{{if .Major}} major{{end}}{{if .Tone}} is-{{.Tone}}{{end}}"><summary>
+<time>{{clock .At}}</time><span class="pip k-{{.Kind}}">{{icon .Icon}}</span>
+<span class="what"><span class="title">{{.Title}}</span>{{if gt .Count 1}} <span class="times">{{.Count}} fois</span>{{else if and .Item (not .Major) .MS}} <span class="item">{{.Item}}</span>{{end}}{{if and .Major .Text}}<small>{{.Text}}</small>{{end}}</span>
+{{if or .ShopTag .Via}}<span class="shop">{{or .ShopTag .Via}}</span>{{end}}{{if and .MS (not .Major)}}<span class="narrow">{{if and .Item (le .Count 1)}}{{.Item}} · {{end}}{{took .MS}}</span>{{end}}
+{{if .MS}}<span class="ms">{{took .MS}}</span>{{end}}
+<span class="res">{{if .Tag.Text}}<span class="{{if .Major}}tag {{end}}{{.Tag.Class}}">{{.Tag.Text}}</span>{{end}}</span>
+{{icon "suite"}}</summary>
+<div class="more">{{if .Text}}<p>{{.Text}}</p>{{end}}{{if .Advice}}<p class="advice"><strong>Quoi faire</strong> {{.Advice}}</p>{{end}}
+<dl><div><dt>Date</dt><dd>{{date .At}}</dd></div>{{if .ShopTag}}<div><dt>Boutique</dt><dd>{{.ShopTag}}</dd></div>{{end}}{{if .Via}}<div><dt>Compte</dt><dd>{{.Via}}</dd></div>{{end}}{{if .MS}}<div><dt>Durée</dt><dd>{{took .MS}}</dd></div>{{end}}{{range .Extra}}<div><dt>{{.Name}}</dt><dd>{{.Text}}</dd></div>{{end}}</dl>
+{{if gt .Count 1}}<h4>Les {{.Count}} demandes réunies ici</h4><ul class="same">{{range .Same}}<li><time>{{clock .At}}</time><span>{{or .Item "Sans numéro"}}</span><span>{{took .MS}}</span></li>{{end}}</ul>{{end}}
+{{if .Order}}<a class="button quiet" href="/admin/commandes/{{.Order}}">Voir la commande</a>{{end}}</div></details>{{end}}
+{{define "feed"}}{{range $i, $e := .}}{{if $e.Day}}{{if $i}}</div></section>{{end}}<section class="day"><h2 class="when">{{day $e.Day}}</h2><div class="feed">{{end}}{{template "event" $e}}{{end}}</div></section>{{end}}
 {{define "supplier-logo"}}<span class="logo {{.}}" aria-hidden="true">{{if eq . "cj"}}CJ{{else}}AE{{end}}</span>{{end}}
 {{define "caps"}}<form class="card" method="post" action="{{.Action}}"><input type="hidden" name="csrf" value="{{.CSRF}}">
 <h2>Plafonds par jour</h2>

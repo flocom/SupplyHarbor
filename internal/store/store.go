@@ -24,6 +24,9 @@ const File = "supplyharbor.db"
 //go:embed schema.sql
 var schema string
 
+//go:embed journal.sql
+var journal string
+
 // migrations s'ajoutent à la fin, jamais modifiées après une version publiée.
 var migrations = []string{schema, `
 CREATE INDEX orders_account ON orders(account_id, created_at);
@@ -34,7 +37,7 @@ CREATE TABLE saved (
   shop_id    INTEGER NOT NULL,
   n          INTEGER NOT NULL,
   PRIMARY KEY (day, account_id, shop_id)
-) WITHOUT ROWID;`}
+) WITHOUT ROWID;`, journal}
 
 // DB est la base ouverte.
 type DB struct {

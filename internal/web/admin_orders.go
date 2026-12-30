@@ -24,28 +24,14 @@ type ordersData struct {
 
 type orderData struct {
 	*names
-	O *relay.Order
+	O     *relay.Order
+	Story []*eventView
 }
 
 type hooksData struct {
 	*names
 	Failed, Unassigned, Recent []*relay.Webhook
 	Shops                      []*relay.Shop
-}
-
-type pauseRow struct {
-	Name  string
-	Until int64
-}
-
-type activityData struct {
-	*names
-	Days   []relay.CallRow
-	Day    string // jour détaillé
-	Calls  []relay.CallRow
-	Errors []relay.ErrorRow
-	Pauses []pauseRow
-	Chart  chart
 }
 
 const orderLimit = 200
@@ -110,7 +96,14 @@ func (s *Server) order(w http.ResponseWriter, r *http.Request) {
 		s.missing(w, r)
 		return
 	}
-	s.page(w, r, "commande", View{Title: "Commande " + o.Reference, Nav: "commandes", Data: orderData{s.names(), o}})
+	d := orderData{names: s.names(), O: o}
+	list, err := s.Relay.Journal(relay.Filter{Order: id, Main: true, Limit: 100})
+	if err != nil {
+		s.broken(w, r, err)
+		return
+	}
+	d.Story = d.events(list)
+	s.page(w, r, "commande", View{Title: "Commande " + o.Reference, Nav: "commandes", Data: d})
 }
 
 func (s *Server) webhooks(w http.ResponseWriter, r *http.Request) {
@@ -147,40 +140,4 @@ func (hooksData) Hook(state string) label {
 		return label{"Effacé", ""}
 	}
 	return label{state, ""}
-}
-
-func (s *Server) activity(w http.ResponseWriter, r *http.Request) {
-	d := activityData{names: s.names()}
-	var err error
-	if d.Days, err = s.Relay.Calls("", chartDays); err == nil {
-		for _, x := range d.Days { // Le jour demandé s'il existe, sinon le plus récent.
-			if d.Day == "" || x.Day == r.URL.Query().Get("jour") {
-				d.Day = x.Day
-			}
-		}
-	}
-	if err == nil && d.Day != "" {
-		d.Calls, err = s.Relay.Calls(d.Day, 0)
-	}
-	if err == nil {
-		d.Errors, err = s.Relay.Errors(100)
-	}
-	accounts, err2 := s.Relay.Accounts("")
-	if err = errors.Join(err, err2); err != nil {
-		s.broken(w, r, err)
-		return
-	}
-	d.Chart = newChart(d.Days, s.Now().In(s.Relay.Zone()), d.Day)
-	seen := map[string]bool{} // Une pause vaut pour toute l'application : une seule ligne.
-	for _, a := range accounts {
-		name := a.Name
-		if a.AppName != "" {
-			name = "Application « " + a.AppName + " »"
-		}
-		if t := s.Relay.PauseOf(a); !t.IsZero() && !seen[name] {
-			seen[name] = true
-			d.Pauses = append(d.Pauses, pauseRow{name, t.Unix()})
-		}
-	}
-	s.page(w, r, "activite", View{Title: "Activité", Nav: "activite", Data: d})
 }

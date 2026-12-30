@@ -59,6 +59,9 @@ Supplier APIs are designed for one store. Running several stores raises the same
 - **Signed webhooks.** Deduplicated, forwarded to the right store and retried five times over about 15 hours.
 - **Admin panel.** Orders, accounts, stores, errors, pauses and webhooks, readable on a phone. The
   interface is in French.
+- **Live activity log.** Every store request, order change, webhook, alert and admin action on one
+  timeline: time, store, account, duration, retries and result, with errors explained in plain words.
+  Reads are kept for 15 days, everything else for 90. Search words and customer data are never recorded.
 - **Built-in Cloudflare Tunnel.** Public HTTPS address without opening a port.
 - **Cloudflare Access login.** The admin panel opens only through Cloudflare, and the relay checks the
   signature on every request. No password to manage.

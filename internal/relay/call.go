@@ -41,7 +41,8 @@ type Answer struct {
 	OrderState string
 	Sandbox    bool
 	Cached     bool
-	Stale      bool // réponse ancienne, servie parce que le fournisseur bloque ou ne répond pas
+	fault      string // refus du fournisseur, pour le journal
+	Stale      bool   // réponse ancienne, servie parce que le fournisseur bloque ou ne répond pas
 }
 
 // Call traite une demande de boutique.
@@ -52,6 +53,16 @@ func (s *Service) Call(ctx context.Context, shop *Shop, sup string, in Input) (A
 	defer s.work.Done()
 	mod := s.suppliers[sup]
 	spec, ok := mod.Lookup(in.Request.Op)
+	t := &trace{shop: shop.ID, account: shop.AccountFor(sup), start: time.Now()}
+	if ok {
+		t.op, t.class, t.item = in.Request.Op, spec.Class, itemOf(mod, spec, in.Request)
+	}
+	ans, e := s.answer(context.WithValue(ctx, traceKey{}, t), shop, mod, spec, ok, in)
+	s.recordCall(t, ans, e)
+	return ans, e
+}
+
+func (s *Service) answer(ctx context.Context, shop *Shop, mod supplier.Supplier, spec supplier.Spec, ok bool, in Input) (Answer, *Error) {
 	if !ok {
 		return Answer{}, fail(403, "forbidden_operation", "Opération non autorisée par le relais : "+supplier.SafeCode(strings.ReplaceAll(in.Request.Op, " ", "_")))
 	}
@@ -66,7 +77,7 @@ func (s *Service) Call(ctx context.Context, shop *Shop, sup string, in Input) (A
 	case supplier.Tracking:
 		return s.track(ctx, shop, mod, in)
 	}
-	a, e := s.current(shop, sup)
+	a, e := s.current(shop, mod.ID())
 	if e != nil {
 		return Answer{}, e
 	}
@@ -340,6 +351,9 @@ func (s *Service) attempts(ctx context.Context, a *Account, shop int64, mod supp
 			s.waiting(f)
 		}
 		pass := Answer{Status: r.Status, Body: r.Body}
+		if r.Kind != supplier.OK {
+			pass.fault = kindName(r)
+		}
 		switch r.Kind {
 		case supplier.OK:
 			if spec.TTL > 0 && mod.Cacheable(in.Request, r) {
@@ -405,7 +419,7 @@ func (s *Service) paused(a *Account) time.Duration {
 // pause arrête les lectures : 15 minutes, puis le double à chaque récidive, 6 heures au plus.
 func (s *Service) pause(a *Account) time.Duration {
 	now, d := s.Now(), s.Timing.PauseBase
-	n := 1
+	n, fresh := 1, true
 	err := s.DB.Tx(func(tx *sql.Tx) error {
 		var until int64
 		var last int
@@ -415,7 +429,7 @@ func (s *Service) pause(a *Account) time.Duration {
 		}
 		if until > now.Unix() { // Une autre demande vient de la poser : pas de double peine.
 			d = time.Unix(until, 0).Sub(now)
-			n = last
+			n, fresh = last, false
 			return nil
 		}
 		if last > 0 && time.Unix(until, 0).Add(s.Timing.PauseMemory).After(now) {
@@ -427,6 +441,9 @@ func (s *Service) pause(a *Account) time.Duration {
 	})
 	if err != nil {
 		s.Log.Error("pause", "erreur", err.Error())
+	}
+	if fresh {
+		s.Record(Event{Kind: KindRelay, Op: "pause", Account: a.ID, Level: "warn", Text: minutes(d)})
 	}
 	if n >= 3 {
 		s.Alert("pause:"+a.scope()+":"+s.Day(), "AliExpress bloque trop d'appels de l'application « "+a.AppName+" » : lectures en pause pendant "+minutes(d)+". Les achats et le suivi continuent.")
@@ -502,6 +519,7 @@ func (s *Service) track(ctx context.Context, shop *Shop, mod supplier.Supplier, 
 			return Answer{}, uncertain(o)
 		}
 	}
+	traceOf(ctx).belongs(o.ID, o.AccountID)
 	a, err := s.Account(o.AccountID)
 	if err != nil {
 		return Answer{}, s.internal(err)

@@ -60,6 +60,7 @@ func (s *Server) do(back string, fn action) http.HandlerFunc {
 			s.flash(r, "!"+sentence(err.Error()))
 		} else if done != "" {
 			s.flash(r, done)
+			s.noted(r, to, done)
 		}
 		if to == "" || err != nil {
 			to = strings.ReplaceAll(back, "{id}", strconv.FormatInt(id, 10))
@@ -136,7 +137,7 @@ func (n *names) Account(id int64) string {
 // Shop nomme une boutique. 0 : le relais lui-même.
 func (n *names) Shop(id int64) string {
 	if id == 0 {
-		return "Relais"
+		return "Le relais lui-même"
 	}
 	if t, ok := n.shops[id]; ok {
 		return t
@@ -256,6 +257,7 @@ type homeData struct {
 	Legacy   bool
 	Chart    chart
 	Broken   []*accountView // comptes qui demandent une action
+	Recent   []*eventView
 }
 
 // Todo compte ce qui attend l'administrateur.
@@ -299,6 +301,12 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.Chart = newChart(days, s.Now().In(s.Relay.Zone()), "")
+	recent, err := s.Relay.Journal(relay.Filter{Main: true, Limit: 8})
+	if err != nil {
+		s.broken(w, r, err)
+		return
+	}
+	d.Recent = s.names().events(recent)
 	switch t := s.Host.TunnelState(); t {
 	case "connecté":
 		d.Tunnel = label{"Tunnel connecté", "ok"}
@@ -417,6 +425,7 @@ func (s *Server) downloadBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	defer f.Close()
 	s.Log.Warn("sauvegarde téléchargée par l'administrateur", "fichier", name)
+	s.noted(r, "", "Sauvegarde téléchargée.")
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	_, _ = io.Copy(w, f)
