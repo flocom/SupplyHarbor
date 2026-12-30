@@ -52,3 +52,39 @@ func TestAssets(t *testing.T) {
 		}
 	}
 }
+
+func TestCutable(t *testing.T) {
+	if got := cutable(`<b>"a"@b.fr`); got != "&lt;b&gt;&#34;a&#34;<wbr>@b.<wbr>fr" {
+		t.Error(got)
+	}
+}
+
+func TestFrenchDay(t *testing.T) {
+	for iso, want := range map[string]string{"2027-01-01": "Aujourd'hui, vendredi 1er janvier", "2026-12-31": "Hier, jeudi 31 décembre 2026", "2026-12-29": "Mardi 29 décembre 2026", "x": "x"} {
+		if got := frenchDay(iso, "2027-01-01"); got != want {
+			t.Errorf("%s : %q", iso, got)
+		}
+	}
+}
+
+// La courbe reste dans son cadre, sans l'heure en cours ni les heures à venir.
+func TestTide(t *testing.T) {
+	from := time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC)
+	list := make([]relay.Hour, 24)
+	for i := range list {
+		list[i] = relay.Hour{At: from.Add(time.Duration(i) * time.Hour).Unix(), Asked: int64(i * 10)}
+	}
+	w := newTide(list, list[:23], time.UTC, from.Add(5*time.Hour+30*time.Minute))
+	if len(w.Cols) != 24 || w.X != "18.75" || !w.Cols[6].Pending || w.Cols[5].Pending || strings.Contains(w.Line+w.Yesterday, "-") {
+		t.Errorf("%+v", w)
+	}
+	if e := newTide(list, nil, time.UTC, from.Add(time.Minute)); e.X == "" || e.Yesterday != "" {
+		t.Errorf("minuit : %+v", e)
+	}
+	if e := newTide(nil, nil, time.UTC, from); e.Line != "" || e.Area != "" {
+		t.Errorf("vide : %+v", e)
+	}
+	if s := newShare(0, 5, 10); s.W != "0" || s.Rest != "50.00" {
+		t.Errorf("%+v", s)
+	}
+}

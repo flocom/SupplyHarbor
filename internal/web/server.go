@@ -329,21 +329,27 @@ func (s *Server) funcs() template.FuncMap {
 			}
 			return time.Unix(t, 0).In(s.Relay.Zone()).Format("02/01/2006 15:04")
 		},
-		"day": func(iso string) string {
-			if t, err := time.Parse("2006-01-02", iso); err == nil {
-				return t.Format("02/01/2006")
-			}
-			return iso
-		},
+		"day":   func(iso string) string { return frenchDay(iso, s.Relay.Day()) },
+		"tide":  s.tide,
+		"share": newShare,
 		"money": relay.Money,
 		"icon":  icon,
 		"asset": asset,
 		"num":   thousands,
+		"clock": func(t int64) string { return time.Unix(t, 0).In(s.Relay.Zone()).Format("15:04") },
+		"took":  took,
+		"cut":   cutable,
 		"plural": func(n int, one, many string) string {
 			if n > 1 {
 				return strconv.Itoa(n) + " " + many
 			}
 			return strconv.Itoa(n) + " " + one
+		},
+		"word": func(n int64, one, many string) string {
+			if n > 1 {
+				return many
+			}
+			return one
 		},
 		"supplier": func(id string) string {
 			switch id {
@@ -355,6 +361,32 @@ func (s *Server) funcs() template.FuncMap {
 			return id
 		},
 	}
+}
+
+// tide résume le jour en cours pour l'accueil. Sans données, la page reste utile.
+func (s *Server) tide() (t tide) {
+	day := s.Relay.Day()
+	at, err := time.Parse("2006-01-02", day)
+	before := at.AddDate(0, 0, -1).Format("2006-01-02")
+	var now, was []relay.Hour
+	if err == nil {
+		now, err = s.Relay.Hours(day, 0, 0)
+	}
+	if err == nil {
+		was, err = s.Relay.Hours(before, 0, 0)
+	}
+	t = newTide(now, was, s.Relay.Zone(), s.Now())
+	t.Day = day
+	if err == nil {
+		t.Now, err = s.Relay.Totals(day, 0, 0)
+	}
+	if err == nil {
+		t.Was, err = s.Relay.Totals(before, 0, 0)
+	}
+	if err != nil {
+		s.Log.Error("résumé du jour", "erreur", err.Error())
+	}
+	return t
 }
 
 // render écrit une page. Chaque fichier ui/<page>.html définit le bloc « content ».
@@ -434,6 +466,7 @@ func (s *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, http.StatusBadRequest, "autorisation", View{Title: "Connexion AliExpress", Error: sentence(err.Error())})
 		return
 	}
+	s.Relay.Record(relay.Event{Kind: relay.KindAdmin, Account: a.ID, Text: "Compte connecté à AliExpress."})
 	s.render(w, r, http.StatusOK, "autorisation", View{Title: "Connexion AliExpress", Data: a})
 }
 

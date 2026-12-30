@@ -106,6 +106,7 @@ type Service struct {
 	flights  map[string][]*flight
 	dry      map[string]time.Time // opérations sans points CJ (compte|opération → fin)
 	saved    map[saver]int        // appels économisés, pas encore écrits en base
+	events   []Event              // journal pas encore écrit en base
 	flying   map[int64]bool       // achats en cours dans ce processus
 	hooking  map[int64]time.Time
 	sending  map[int64]bool // webhooks en cours d'envoi
@@ -328,8 +329,10 @@ func (s *Service) send(ctx context.Context, a *Account, shop int64, prio queue.P
 	}
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	began := time.Now()
 	r := call(cctx)
 	s.count(a, shop, op, r)
+	s.traceCall(ctx, a, shop, op, r, time.Since(began))
 	s.react(a, r)
 	return r, nil
 }

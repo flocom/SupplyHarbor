@@ -1,28 +1,37 @@
-{{define "lead"}}<p class="lead">{{with .Data}}<span class="tag {{.Tunnel.Class}}">{{.Tunnel.Text}}</span> {{.Address}}{{end}}</p>{{end}}
-{{define "actions"}}{{if not .Data.Stopped}}<form method="post" action="/admin/arret" data-confirm="Bloquer tous les achats, pour toutes les boutiques ? Les lectures et le suivi continuent."><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="on" value="1"><button class="danger">{{icon "stop"}} Arrêter tous les achats</button></form>{{end}}{{end}}
+{{define "actions"}}{{if not .Data.Stopped}}<form method="post" action="/admin/arret" data-confirm="Bloquer tous les achats, pour toutes les boutiques ? Les lectures et le suivi continuent."><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="on" value="1"><button class="danger">{{icon "stop"}} <span>Arrêter <span class="wide-only">tous</span> les achats</span></button></form>{{end}}{{end}}
 {{define "content"}}{{$csrf := .CSRF}}{{with .Data}}
-{{if .Stopped}}<div class="card bad"><h2>Arrêt d'urgence en cours</h2>
-<p>Aucun achat ne part, pour toutes les boutiques. Les lectures et le suivi continuent.</p>
-<form method="post" action="/admin/arret" data-confirm="Reprendre les achats de toutes les boutiques ?"><input type="hidden" name="csrf" value="{{$csrf}}"><button>Reprendre les achats</button></form></div>{{end}}
+{{if .Stopped}}<section class="stopped"><span class="pip">{{icon "stop"}}</span><div class="grow"><h2>Arrêt d'urgence en cours</h2>
+<p>Aucun achat ne part, pour toutes les boutiques. Les lectures et le suivi continuent.</p></div>
+<form method="post" action="/admin/arret" data-confirm="Reprendre les achats de toutes les boutiques ?"><input type="hidden" name="csrf" value="{{$csrf}}"><button>Reprendre les achats</button></form></section>{{end}}
 {{if .Legacy}}<p class="note warn">Cette administration s'ouvre encore avec un mot de passe. <a href="/admin/reglages/acces">Passez à la connexion par Cloudflare</a>, plus sûre.</p>{{end}}
-{{if or (not .Accounts) (not .Shops)}}<div class="card"><h2>Pour commencer</h2><p class="soft">Trois étapes, et votre première boutique passe par le relais.</p><ol class="start">
+{{if or (not .Accounts) (not .Shops)}}<section class="hero first"><h2>Pour commencer</h2><p>Trois étapes, et votre première boutique passe par le relais.</p><ol class="start">
 <li{{if .Accounts}} class="done"{{end}}><div>{{if .Accounts}}Comptes fournisseurs ajoutés{{else}}<strong>Ajoutez vos comptes AliExpress et CJ</strong><small>Leurs clés sont gardées chiffrées.</small>{{end}}</div>{{if not .Accounts}}<a class="button" href="/admin/comptes">Ajouter</a>{{end}}</li>
 <li{{if .Shops}} class="done"{{end}}><div>{{if .Shops}}Boutiques ajoutées{{else}}<strong>Ajoutez une boutique</strong><small>Puis collez son code de liaison dans Encaisse.</small>{{end}}</div>{{if and .Accounts (not .Shops)}}<a class="button" href="/admin/boutiques">Ajouter</a>{{end}}</li>
-<li><div><strong>Autorisez les achats</strong><small>Boutique par boutique, quand vous êtes prêt.</small></div></li></ol></div>{{end}}
-{{if .Todo}}<section class="card todo"><h2>À traiter</h2>
-{{if .Counts.Uncertain}}<a class="item" href="/admin/commandes?etat=incertaine"><span class="dot bad">{{icon "commandes"}}</span><div><strong>{{plural .Counts.Uncertain "commande incertaine" "commandes incertaines"}}</strong><small>À vérifier chez le fournisseur avant de la repasser.</small></div>{{icon "suite"}}</a>{{end}}
-{{if .Counts.Unassigned}}<a class="item" href="/admin/webhooks"><span class="dot warn">{{icon "webhooks"}}</span><div><strong>{{plural .Counts.Unassigned "message CJ sans boutique" "messages CJ sans boutique"}}</strong><small>À attribuer à la bonne boutique.</small></div>{{icon "suite"}}</a>{{end}}
-{{if .Counts.Failed}}<a class="item" href="/admin/webhooks"><span class="dot warn">{{icon "webhooks"}}</span><div><strong>{{plural .Counts.Failed "message CJ non transmis" "messages CJ non transmis"}}</strong><small>À relancer une fois la boutique de nouveau en ligne.</small></div>{{icon "suite"}}</a>{{end}}
-{{range .Broken}}<a class="item" href="/admin/comptes/{{.ID}}"><span class="dot warn">{{icon "comptes"}}</span><div><strong>{{.Name}}</strong><small>Compte {{supplier .Supplier}} : {{if and .Soon .On}}à reconnecter avant le {{date .Limit}}{{else}}{{.Tag.Text}}{{end}}</small></div>{{icon "suite"}}</a>{{end}}
-{{range .Alerts}}<div class="item"><span class="dot warn">{{icon "alerte"}}</span><div>{{.Text}}<small>{{date .CreatedAt}}</small></div><form method="post" action="/admin/alertes/{{.ID}}/fermer"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="quiet">Fermer</button></form></div>{{end}}
-{{if gt (len .Alerts) 1}}<div class="item"><div></div><form method="post" action="/admin/alertes/fermer"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="quiet">Fermer toutes les alertes</button></form></div>{{end}}</section>
-{{else if and .Accounts .Shops (not .Stopped)}}<div class="card calm"><span class="dot ok">{{icon "ok"}}</span><div><h2>Tout est en ordre</h2><p class="soft">Aucune commande, aucun message ni aucun compte ne demande votre attention.</p></div></div>{{end}}
-{{if .Accounts}}<div class="split"><div>
-<div class="card kpis"><div><strong>{{num .Counts.OrdersToday}}</strong><span>commandes aujourd'hui</span></div><div><strong>{{num .Counts.CallsToday}}</strong><span>appels aux fournisseurs</span></div><div><strong>{{num .Counts.SavedToday}}</strong><span>appels évités</span></div></div>
-<section class="card"><div class="row between"><h2>Demandes des 14 derniers jours</h2>{{template "legend"}}</div>
-{{template "chart" .Chart}}
-<p class="soft">{{if .Chart.Saved}}Le relais a répondu lui-même à {{.Chart.Rate}} % des demandes, sans appeler le fournisseur.{{else}}Les réponses déjà connues du relais apparaîtront ici.{{end}}</p></section></div>
-<section class="card lines"><h2>État du relais</h2>
-{{range .Accounts}}{{$t := .Tag}}<a class="line" href="/admin/comptes/{{.ID}}">{{template "supplier-logo" .Supplier}}<div><strong>{{.Name}}</strong><small>{{if .Shops}}{{plural (len .Shops) "boutique" "boutiques"}}{{else}}aucune boutique{{end}}</small></div><span class="tag {{$t.Class}}">{{$t.Text}}</span></a>{{end}}</section></div>
-{{else}}<section class="card"><h2>État du relais</h2><p class="soft">Le relais est en marche. Vos comptes s'afficheront ici.</p></section>{{end}}
+<li><div><strong>Autorisez les achats</strong><small>Boutique par boutique, quand vous êtes prêt.</small></div></li></ol></section>
+{{else}}{{with tide}}<section class="hero" aria-label="Résumé du jour">
+<h2>{{day .Day}}</h2>
+<div class="figures"><a class="lead-figure" href="/admin/commandes"><strong>{{num .Now.Orders}}</strong><span>{{if gt .Now.Orders 1}}commandes passées{{else}}commande passée{{end}}</span></a>
+<div><strong>{{num .Now.Asked}}</strong><span>{{word .Now.Asked "demande servie" "demandes servies"}}</span></div>
+<div><strong>{{num .Now.Served}}</strong><span>{{word .Now.Served "appel évité" "appels évités"}}, soit {{.Now.Rate}}&nbsp;%</span></div></div>
+<div class="tide" role="img" aria-label="Demandes heure par heure : {{num .Now.Asked}} aujourd'hui, {{num .Was.Asked}} hier">
+<div class="keys"><span><i></i>Aujourd'hui</span><span><i class="was"></i>Hier</span></div>
+<div class="water"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="was" d="{{.Yesterday}}"/><path class="area" d="{{.Area}}"/><path class="line" d="{{.Line}}"/></svg>
+{{if .X}}<svg class="buoy" aria-hidden="true"><circle cx="{{.X}}%" cy="{{.Y}}%" r="5"/></svg>{{end}}
+<div class="slots">{{range .Cols}}<span><span class="tip"><strong>{{.Label}}</strong>{{if not .Pending}}{{num .Now}} aujourd'hui<br>{{end}}{{num .Was}} hier</span></span>{{end}}</div></div>
+<div class="hourline">{{range .Cols}}<span>{{if .Labelled}}{{.Label}}{{end}}</span>{{end}}</div></div></section>{{end}}{{end}}
+<div class="home">
+{{if .Todo}}<section class="block"><div class="cap"><h2>À traiter</h2>{{if gt (len .Alerts) 1}}<form method="post" action="/admin/alertes/fermer"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="plain">Fermer toutes les alertes</button></form>{{end}}</div><div class="group">
+{{if .Counts.Uncertain}}<a class="cell" href="/admin/commandes?etat=incertaine"><span class="pip bad">{{icon "commandes"}}</span><div class="grow"><strong>{{plural .Counts.Uncertain "commande incertaine" "commandes incertaines"}}</strong><small>À vérifier chez le fournisseur avant de la repasser.</small></div>{{icon "suite"}}</a>{{end}}
+{{if .Counts.Unassigned}}<a class="cell" href="/admin/webhooks"><span class="pip warn">{{icon "webhooks"}}</span><div class="grow"><strong>{{plural .Counts.Unassigned "message CJ sans boutique" "messages CJ sans boutique"}}</strong><small>À attribuer à la bonne boutique.</small></div>{{icon "suite"}}</a>{{end}}
+{{if .Counts.Failed}}<a class="cell" href="/admin/webhooks"><span class="pip warn">{{icon "webhooks"}}</span><div class="grow"><strong>{{plural .Counts.Failed "message CJ non transmis" "messages CJ non transmis"}}</strong><small>À relancer une fois la boutique de nouveau en ligne.</small></div>{{icon "suite"}}</a>{{end}}
+{{range .Broken}}<a class="cell" href="/admin/comptes/{{.ID}}"><span class="pip warn">{{icon "comptes"}}</span><div class="grow"><strong>{{.Name}}</strong><small>Compte {{supplier .Supplier}} : {{if and .Soon .On}}à reconnecter avant le {{date .Limit}}{{else}}{{.Tag.Text}}{{end}}</small></div>{{icon "suite"}}</a>{{end}}
+{{range .Alerts}}<div class="cell"><span class="pip">{{icon "alerte"}}</span><div class="grow">{{.Text}}<small>{{date .CreatedAt}}</small></div><form method="post" action="/admin/alertes/{{.ID}}/fermer"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="quiet small">Fermer</button></form></div>{{end}}</div></section>
+{{else if and .Accounts .Shops (not .Stopped)}}<section class="block"><div class="cap"><h2>À traiter</h2></div><div class="group"><div class="cell"><span class="pip ok">{{icon "ok"}}</span><div class="grow"><strong>Tout est en ordre</strong><small>Aucune commande, aucun message ni aucun compte ne demande votre attention.</small></div></div></div></section>{{end}}
+<section class="block"><div class="cap"><h2>État du relais</h2></div><div class="group">
+<div class="cell"><span class="pip{{if eq .Tunnel.Class "ok"}} ok{{else if .Tunnel.Class}} bad{{end}}">{{icon "tunnel"}}</span><div class="grow"><strong>{{.Tunnel.Text}}</strong><small>{{.Address}}</small></div></div>
+{{range .Accounts}}{{$t := .Tag}}<a class="cell" href="/admin/comptes/{{.ID}}">{{template "supplier-logo" .Supplier}}<div class="grow"><strong>{{cut .Name}}</strong><small>{{if .Shops}}{{plural (len .Shops) "boutique" "boutiques"}}{{else}}aucune boutique{{end}}</small></div><span class="tag {{$t.Class}}">{{$t.Text}}</span>{{icon "suite"}}</a>
+{{else}}<div class="cell"><p class="soft">Le relais est en marche. Vos comptes s'afficheront ici.</p></div>{{end}}</div></section>
+{{if .Recent}}<section class="block"><div class="cap"><h2>Dernière activité</h2><a href="/admin/activite">Tout voir</a></div><div class="feed">{{range .Recent}}{{template "event" .}}{{end}}</div></section>{{end}}
+{{if .Accounts}}<section class="block"><div class="cap"><h2>14 derniers jours</h2><a href="/admin/activite?vue=chiffres">Les chiffres</a></div><div class="group pad">{{template "chart" .Chart}}{{template "legend"}}
+<p class="soft">{{if .Chart.Saved}}Le relais a répondu lui-même à {{.Chart.Rate}}&nbsp;% des demandes, sans appeler le fournisseur.{{else}}Les réponses déjà connues du relais apparaîtront ici.{{end}}</p></div></section>{{end}}</div>
 {{end}}{{end}}

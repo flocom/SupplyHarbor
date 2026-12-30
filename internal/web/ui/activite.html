@@ -1,17 +1,42 @@
-{{define "lead"}}<p class="lead">Ce que les boutiques demandent, et ce que le relais évite d'envoyer aux fournisseurs.</p>{{end}}
+{{define "lead"}}{{with .Data}}{{if and (eq .Tab "journal") (not .Paged)}}<p class="lead live" hidden><i></i> <span>En direct</span></p>{{end}}{{end}}{{end}}
+{{define "actions"}}{{with .Data}}<nav class="segments" aria-label="Vues"><a href="{{.Link "vue" "journal"}}"{{if eq .Tab "journal"}} aria-current="page"{{end}}>Journal</a><a href="{{.Link "vue" "chiffres"}}"{{if eq .Tab "chiffres"}} aria-current="page"{{end}}>Chiffres</a><a href="{{.Link "vue" "erreurs"}}"{{if eq .Tab "erreurs"}} aria-current="page"{{end}}>Erreurs</a></nav>{{end}}{{end}}
 {{define "content"}}{{with .Data}}{{$d := .}}
-{{if .Pauses}}{{range .Pauses}}<p class="note warn">{{.Name}} : lectures en pause jusqu'au {{date .Until}}. Les achats et le suivi continuent.</p>{{end}}{{end}}
-{{if .Days}}<section class="card"><div class="row between"><h2>Demandes des 14 derniers jours</h2>{{template "legend"}}</div>{{template "chart" .Chart}}
-<p class="soft">« Évités » : le relais avait déjà la réponse, aucun appel n'est parti chez le fournisseur. Choisissez un jour pour voir son détail.</p></section>
-<details class="card fold"><summary>Les mêmes chiffres en tableau</summary>
-<table class="cards"><thead><tr><th>Jour</th><th class="num">Appels</th><th class="num">Évités</th><th class="num">Erreurs</th><th class="num">Bloqués</th></tr></thead><tbody>
-{{range .Days}}<tr><td data-l="Jour"><a href="/admin/activite?jour={{.Day}}">{{day .Day}}</a></td><td class="num" data-l="Appels">{{num .N}}</td><td class="num" data-l="Évités">{{num .Saved}}</td><td class="num" data-l="Erreurs">{{num .Errors}}</td><td class="num" data-l="Bloqués">{{num .Limited}}</td></tr>{{end}}
-</tbody></table></details>
-<div class="sect" id="detail"><h2>Détail du {{day .Day}}</h2></div>
-<div class="card table"><table class="cards"><thead><tr><th>Compte</th><th>Boutique</th><th class="num">Appels</th><th class="num">Évités</th><th class="num">Erreurs</th><th class="num">Bloqués</th></tr></thead><tbody>
-{{range .Calls}}<tr><td data-l="Compte">{{$d.Account .Account}}</td><td data-l="Boutique">{{$d.Shop .Shop}}</td><td class="num" data-l="Appels">{{num .N}}</td><td class="num" data-l="Évités">{{num .Saved}}</td><td class="num" data-l="Erreurs">{{num .Errors}}</td><td class="num" data-l="Bloqués">{{num .Limited}}</td></tr>{{end}}
-</tbody></table></div>{{else}}<div class="card empty">{{icon "activite"}}<p>Aucun appel pour l'instant. L'activité s'affichera dès qu'une boutique utilisera le relais.</p></div>{{end}}
-<div class="sect"><h2>Dernières erreurs</h2></div>
-{{if .Errors}}<div class="card table"><table class="cards"><thead><tr><th>Opération</th><th>Code</th><th>Compte</th><th>Boutique</th><th>Date</th></tr></thead><tbody>
-{{range .Errors}}<tr><td data-l="Opération">{{.Op}}</td><td data-l="Code"><code>{{.Code}}</code></td><td data-l="Compte">{{$d.Account .Account}}</td><td data-l="Boutique">{{$d.Shop .Shop}}</td><td data-l="Date">{{date .At}}</td></tr>{{end}}
-</tbody></table></div>{{else}}<div class="card calm"><span class="dot ok">{{icon "ok"}}</span><p>Aucune erreur récente.</p></div>{{end}}{{end}}{{end}}
+{{range .Pauses}}<p class="note warn">{{icon "pause"}} <span>{{.Name}} : lectures en pause jusqu'au {{date .Until}}. Les achats et le suivi continuent.</span></p>{{end}}
+{{if eq .Tab "chiffres"}}
+<section class="block"><div class="cap"><h2>{{day .Shown}}</h2></div><div class="group board">
+<div class="board-plot"><div class="big"><strong>{{num .Now.Asked}}</strong><span>{{word .Now.Asked "demande" "demandes"}}, {{num .Was.Asked}} la veille</span></div>{{if .Hours.Total}}{{template "hours" .Hours}}{{template "legend" .Hours.Fails}}{{else}}<p class="soft">{{if .Now.Asked}}Pas de détail heure par heure pour ce jour : seuls les totaux sont connus.{{else}}Aucune demande ce jour-là.{{end}}</p>{{end}}</div>
+{{template "facts" .}}</div></section>
+<section class="block"><div class="cap"><h2>14 derniers jours</h2><span class="soft">Choisissez un jour pour voir son détail</span></div><div class="group pad fortnight">{{template "chart" .Chart}}</div></section>
+<div class="tables" id="detail"><section class="block"><div class="cap"><h2>Par type de demande</h2></div><div class="group">{{if .Ops}}<table class="figs"><thead><tr><th>Demande</th><th class="num">Fournisseur</th><th class="num">Relais</th><th class="num">Durée</th><th class="num">Erreurs</th></tr></thead><tbody>
+{{range .Ops}}<tr><td><span class="named">{{icon .Icon}}<span title="{{.Op}}">{{.Name}}<small>{{supplier .Supplier}}</small></span></span>{{template "share" (share .Saved .N $d.Top)}}</td><td class="num" data-l="Fournisseur">{{num .N}}</td><td class="num" data-l="Relais">{{if $d.Now.Detail}}{{num .Saved}}{{else}}—{{end}}</td><td class="num" data-l="Durée">{{if .MS}}{{took .MS}}{{else}}—{{end}}</td><td class="num{{if .Errors}} hot{{end}}" data-l="Erreurs">{{num .Errors}}</td></tr>{{end}}</tbody></table>{{else}}<div class="empty">{{icon "activite"}}<p>Aucune demande ce jour-là.</p></div>{{end}}</div></section>
+<section class="block"><div class="cap"><h2>Par boutique et par compte</h2></div><div class="group">{{if .Calls}}<table class="figs"><thead><tr><th>Boutique</th><th class="num">Fournisseur</th><th class="num">Relais</th><th class="num">Erreurs</th><th class="num">Freinés</th></tr></thead><tbody>
+{{range .Calls}}<tr><td><span class="named"><span>{{if .Shop}}<a href="/admin/activite?boutique={{.Shop}}&amp;jour={{$d.Shown}}" title="Voir ses demandes une par une">{{$d.Shop .Shop}}</a>{{else}}{{$d.Shop 0}}{{end}}<small>{{cut ($d.Account .Account)}}</small></span></span>{{template "share" (share .Saved .N $d.Top)}}</td><td class="num" data-l="Fournisseur">{{num .N}}</td><td class="num" data-l="Relais">{{num .Saved}}</td><td class="num{{if .Errors}} hot{{end}}" data-l="Erreurs">{{num .Errors}}</td><td class="num" data-l="Freinés">{{num .Limited}}</td></tr>{{end}}</tbody></table>{{else}}<div class="empty">{{icon "boutiques"}}<p>Aucune demande ce jour-là.</p></div>{{end}}</div></section></div>
+{{else}}<div class="watch"><aside class="today" aria-label="Résumé du jour"><div class="group">
+<div class="big"><h2>{{day .Shown}}</h2><strong>{{num .Now.Asked}}</strong><span>{{word .Now.Asked "demande" "demandes"}}, {{num .Was.Asked}} la veille</span></div>
+{{if .Hours.Total}}{{template "hours" .Hours}}{{template "legend" .Hours.Fails}}{{else}}<p class="soft">{{if .Now.Asked}}Pas de détail heure par heure pour ce jour : seuls les totaux sont connus.{{else}}Aucune demande ce jour-là.{{end}}</p>{{end}}
+{{template "facts" .}}</div></aside>
+<div class="stream">{{if eq .Tab "journal"}}
+<div class="sieve"><nav class="chips" aria-label="Type"><a href="{{.Link "type" ""}}"{{if not .F.Kind}} aria-current="true"{{end}}>Tout</a>{{range .Kinds}}<a href="{{$d.Link "type" .Value}}"{{if eq .Value $d.F.Kind}} aria-current="true"{{end}}><i class="k-{{.Value}}"></i>{{.Text}}</a>{{end}}</nav>
+<button type="button" class="open-sieve{{if .Picks}} on{{end}}" popovertarget="filtres" aria-label="Filtres">{{icon "filtre"}}</button>
+<form class="sheet" id="filtres" popover method="get" action="/admin/activite" data-auto><h2>Filtrer le journal</h2><input type="hidden" name="type" value="{{.F.Kind}}">
+<select name="boutique" aria-label="Boutique"{{if .F.Shop}} class="on"{{end}}><option value="0">Toutes les boutiques</option>{{range .Shops}}<option value="{{.ID}}"{{if eq .ID $d.F.Shop}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+<select name="compte" aria-label="Compte"{{if .F.Account}} class="on"{{end}}><option value="0">Tous les comptes</option>{{range .Accounts}}<option value="{{.ID}}"{{if eq .ID $d.F.Account}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+<input type="date" name="jour" aria-label="Jour" value="{{.F.Day}}" max="{{.Today}}"{{if .F.Day}} class="on"{{end}}>
+<label class="check"><input type="checkbox" name="problemes" value="1"{{if .F.Problems}} checked{{end}}><span>Problèmes seulement</span></label>
+<button>Filtrer</button></form></div>
+{{if .Filtered}}<p class="picks">{{range .Picks}}<a href="{{.Text}}" aria-label="Retirer le filtre {{.Name}}">{{.Name}}{{icon "fermer"}}</a>{{end}}<a class="clear" href="/admin/activite">Tout effacer</a></p>{{end}}
+<div id="journal"{{if not .Paged}} data-live{{end}}>
+{{if .Events}}{{template "feed" .Events}}
+{{else}}<div class="group empty">{{icon "activite"}}<p>{{if .Filtered}}Rien ne correspond à ces filtres.{{else}}Rien pour l'instant. Chaque demande d'une boutique s'affichera ici.{{end}}</p></div>{{end}}
+{{if .More}}<p class="older"><a class="button quiet" href="{{.More}}">Voir plus ancien</a></p>{{end}}</div>
+{{else}}{{if .Errors}}<section class="block"><div class="cap"><h2>Erreurs des fournisseurs depuis 14 jours</h2></div>
+<div class="group">{{range .Errors}}<article class="fault"><span class="pip bad">{{icon "alerte"}}</span><div class="grow"><h3>{{.Text}}</h3>{{if .Advice}}<p>{{.Advice}}</p>{{end}}
+<dl><div><dt>Demande</dt><dd>{{.Name}}</dd></div><div><dt>Boutique</dt><dd>{{.Where}}</dd></div><div><dt>Compte</dt><dd>{{cut ($d.Account .Account)}}</dd></div>{{if gt .Times 1}}<div><dt>Première fois</dt><dd>{{date .First}}</dd></div>{{end}}<div><dt>Dernière fois</dt><dd>{{date .Last}}</dd></div></dl>
+<p class="codeline">Code technique <code>{{.Code}}</code></p></div><span class="count"><strong>{{.Times}}</strong> fois</span></article>{{end}}</div></section>
+{{else}}<div class="group"><div class="cell"><span class="pip ok">{{icon "ok"}}</span><div class="grow"><strong>Aucune erreur</strong><small>Aucune erreur des fournisseurs depuis 14 jours.</small></div></div></div>{{end}}{{end}}</div></div>{{end}}
+{{end}}{{end}}
+{{define "facts"}}<dl class="facts"><div class="meter"><dt>Servies par le relais</dt><dd><strong>{{.Now.Rate}}&nbsp;%</strong><progress max="100" value="{{.Now.Rate}}">{{.Now.Rate}}&nbsp;%</progress><small>{{num .Now.Served}} {{word .Now.Served "appel évité" "appels évités"}}</small></dd></div>
+<div><dt>Commandes</dt><dd><strong>{{num .Now.Orders}}</strong><small>{{num .Was.Orders}} la veille</small></dd></div>
+<div{{if .Now.Errors}} class="hot"{{end}}><dt>Erreurs</dt><dd><strong>{{num .Now.Errors}}</strong><small>{{num .Was.Errors}} la veille</small></dd></div>
+<div><dt>Réponse du fournisseur</dt><dd><strong>{{if .Now.MS}}{{took .Now.MS}}{{else}}—{{end}}</strong></dd></div></dl>{{end}}
+{{define "share"}}<svg class="share" aria-hidden="true">{{if ne .W "0"}}<rect class="s" width="{{.W}}%" height="100%" rx="3"/>{{end}}{{if .Rest}}<rect class="c" x="{{.W}}%" width="{{.Rest}}%" height="100%" rx="3"/>{{end}}</svg>{{end}}

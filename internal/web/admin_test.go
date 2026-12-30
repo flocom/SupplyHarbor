@@ -498,7 +498,10 @@ func TestAdminPages(t *testing.T) {
 		"/admin/commandes/3":                     {"Vérifiez chez le fournisseur", "LA-R0"},
 		"/admin/commandes/6":                     {"Payée"},
 		"/admin/webhooks":                        {"À attribuer", "En échec", "HTTP 500", "VIEUX-0"},
-		"/admin/activite":                        {"Appli 2", "limite:ApiCallLimit", "Relais"},
+		"/admin/activite":                        {"Appli 2", "Achats enregistrés", "Vos actions", "data-live"},
+		"/admin/activite?vue=chiffres":           {"Par type de demande", "Le relais lui-même"},
+		"/admin/activite?vue=erreurs":            {"limite:ApiCallLimit", "le fournisseur a freiné", "Fiche produit"},
+		"/admin/activite?boutique=1&type=admin":  {"Plafonds enregistrés", "Tout effacer"},
 		"/admin/reglages":                        {"America/Montreal", "/admin/reglages/adresse", "Télécharger", "essai", fake.Team, me},
 	}
 	for path, texts := range pages {

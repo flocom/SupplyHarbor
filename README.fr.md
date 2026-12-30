@@ -268,6 +268,10 @@ docker compose exec supplyharbor supplyharbor adresse https://supply.nouveaudoma
 **Changer d'adresse** se fait dans **Réglages**. Il faut ensuite modifier l'adresse de retour chez
 AliExpress et recoller un code de liaison dans chaque boutique. Les webhooks CJ suivent tout seuls.
 
+**Activité** : le journal montre chaque demande de boutique, chaque changement de commande, les messages
+CJ, les alertes et vos actions, avec l'heure, la durée, le compte et le résultat. Les erreurs sont
+expliquées en français. Les lectures sont gardées 15 jours, le reste 90 jours.
+
 **Alertes Telegram** (facultatif) : dans **Réglages**, donnez le jeton d'un robot et votre numéro de
 conversation. Le relais envoie seulement des messages. Il ne touche pas aux réglages du robot, qui
 peut donc déjà servir à une boutique.
@@ -305,7 +309,8 @@ L'accueil propose de passer à Cloudflare. Une fois le passage vérifié, le mot
 - Les secrets sont chiffrés dans la base (AES-256-GCM) et jamais affichés ni écrits dans les logs. Les
   sauvegardes contiennent la clé : protégez-les comme un mot de passe.
 - Aucun nom, aucune adresse et aucun téléphone de client n'est gardé en clair. Le relais retient les
-  références, numéros, montants, états, dates et suivis. Un message CJ en attente est chiffré, puis
+  références, numéros, montants, états, dates et suivis. Le journal d'activité ne garde ni les mots
+  recherchés ni les destinations. Un message CJ en attente est chiffré, puis
   effacé après sa livraison ou au bout de 7 jours.
 - Le conteneur n'est pas administrateur, son système de fichiers est en lecture seule et son port
   n'est ouvert que sur le serveur lui-même.

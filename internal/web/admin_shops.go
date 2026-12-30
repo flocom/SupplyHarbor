@@ -113,6 +113,7 @@ func (s *Server) newLink(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/admin/boutiques/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
 		return
 	}
+	s.noted(r, "", "Nouveau code de liaison créé.")
 	s.page(w, r, "liaison", View{Title: "Code de liaison de « " + h.Name + " »", Nav: "boutiques", Data: linkData{h, code}})
 }
 
@@ -149,6 +150,9 @@ func (s *Server) importOrders(w http.ResponseWriter, r *http.Request) {
 		s.flash(r, "!Collez au moins une ligne « référence;numéro ».")
 		http.Redirect(w, r, "/admin/boutiques/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
 		return
+	}
+	if done > 0 {
+		s.noted(r, "", strconv.Itoa(done)+" commande(s) importée(s).")
 	}
 	s.shopPage(w, r, rows, done)
 }

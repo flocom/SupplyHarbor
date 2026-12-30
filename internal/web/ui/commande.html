@@ -1,25 +1,34 @@
 {{define "crumb"}}<a class="crumb" href="/admin/commandes">{{icon "retour"}} Commandes</a>{{end}}
-{{define "content"}}{{$csrf := .CSRF}}{{with .Data}}{{$o := .O}}{{$t := .State $o.State}}
-<p class="row"><span class="tag {{$t.Class}}">{{$t.Text}}</span>{{if $o.Sandbox}} <span class="tag">Essai CJ</span>{{end}}{{if $o.Imported}} <span class="tag">Importée</span>{{end}}{{if $o.Final}} <span class="tag">Terminée</span>{{end}}</p>
-{{if eq $o.State "incertaine"}}<div class="card"><h2>Vérifiez chez le fournisseur</h2>
-<p>Le relais ne sait pas si cette commande existe, et ne la renvoie jamais tout seul. {{if eq $o.Supplier "cj"}}Dans CJ, cherchez la référence <strong>{{$o.SentReference}}</strong>.{{else}}Dans AliExpress, ouvrez « Mes commandes » et cherchez une commande passée vers le {{date $o.UpdatedAt}}.{{end}}</p>
-<form method="post" action="/admin/commandes/{{$o.ID}}/creee"><input type="hidden" name="csrf" value="{{$csrf}}">
-<label>Elle existe : son numéro <small>Plusieurs numéros : séparez-les par un espace.</small><input name="numbers" spellcheck="false" autocomplete="off" required></label>
+{{define "content"}}{{$csrf := .CSRF}}{{with .Data}}{{$o := .O}}{{$t := .State $o.State}}{{$s := $o.State}}
+<section class="group voyage is-{{$t.Class}}"><div class="voyage-top">{{template "supplier-logo" $o.Supplier}}<div class="grow"><strong class="sum">{{if $o.Amount}}{{money $o.Amount}} {{$o.Currency}}{{else}}Montant inconnu{{end}}</strong>
+<span class="soft">{{.Shop $o.ShopID}}, par {{.Account $o.AccountID}}</span></div>
+<p class="row"><span class="tag {{$t.Class}}">{{$t.Text}}</span>{{if $o.Sandbox}} <span class="tag">Essai CJ</span>{{end}}{{if $o.Imported}} <span class="tag">Importée</span>{{end}}{{if $o.Final}} <span class="tag">Terminée</span>{{end}}</p></div>
+<ol class="legs">
+<li class="done">Demandée<small>{{date $o.CreatedAt}}</small></li>
+<li class="{{if eq $s "incertaine" "refusee"}}broken{{else if eq $s "creee" "payee"}}done{{else}}now{{end}}">{{if eq $s "incertaine"}}Résultat inconnu{{else if eq $s "refusee"}}Refusée{{else if eq $s "creee" "payee"}}Créée{{else}}{{$t.Text}}{{end}}<small>{{if eq $s "creee" "payee"}}chez {{supplier $o.Supplier}}{{else}}{{date $o.UpdatedAt}}{{end}}</small></li>
+<li{{if eq $s "payee"}} class="done"{{else if eq $s "creee"}} class="now"{{end}}>{{if eq $s "payee"}}Payée{{else}}Paiement{{end}}</li>
+<li{{if $o.Tracking}} class="done"{{else if eq $s "payee"}} class="now"{{end}}>{{if $o.Tracking}}Colis suivi<small>{{$o.Tracking}}</small>{{else}}Numéro de suivi{{end}}</li></ol></section>
+{{if eq $s "incertaine"}}<section class="block"><div class="cap"><h2>Vérifiez chez le fournisseur</h2></div><div class="group pad">
+<p>Le relais ne sait pas si cette commande existe, et ne la renvoie jamais tout seul. {{if eq $o.Supplier "cj"}}Dans CJ, cherchez la référence <strong>{{$o.SentReference}}</strong>.{{else}}Dans AliExpress, ouvrez « Mes commandes » et cherchez une commande passée vers le {{date $o.UpdatedAt}}.{{end}}</p>
+<div class="either"><form method="post" action="/admin/commandes/{{$o.ID}}/creee"><input type="hidden" name="csrf" value="{{$csrf}}">
+<h3>Elle existe</h3><label>Son numéro <small>Plusieurs numéros : séparez-les par un espace.</small><input name="numbers" spellcheck="false" autocomplete="off" required></label>
 <button>Créée, avec ce numéro</button></form>
-<hr>
-<form method="post" action="/admin/commandes/{{$o.ID}}/non-creee" data-confirm="Avez-vous bien vérifié ? Si la commande existe, la boutique risque de l'acheter une deuxième fois."><input type="hidden" name="csrf" value="{{$csrf}}">
-<p class="note warn">Elle n'existe pas : la boutique pourra la repasser. Si vous vous trompez, elle sera achetée deux fois.</p>
-<button class="danger">Non créée</button></form></div>{{end}}
-<div class="card"><h2>Détail</h2>{{if $o.Note}}<p>{{$o.Note}}</p>{{end}}
-<dl class="wide"><dt>Boutique</dt><dd>{{.Shop $o.ShopID}}</dd>
-<dt>Compte</dt><dd>{{.Account $o.AccountID}} ({{supplier $o.Supplier}})</dd>
-<dt>Référence envoyée</dt><dd>{{$o.SentReference}}</dd>
-<dt>Numéro fournisseur</dt><dd>{{range $i, $n := $o.Numbers}}{{if $i}}, {{end}}{{$n}}{{else}}—{{end}}</dd>
-<dt>Montant attendu</dt><dd>{{if $o.Amount}}{{money $o.Amount}} {{$o.Currency}}{{else}}—{{end}}</dd>
-{{if $o.PayType}}<dt>Paiement CJ</dt><dd>{{if eq $o.PayType 2}}débit du solde{{else}}à payer dans CJ{{end}}</dd>{{end}}
-<dt>État du fournisseur</dt><dd>{{or $o.SupplierStatus "—"}}</dd>
-<dt>Suivi</dt><dd>{{or $o.Tracking "—"}}</dd>
-<dt>Dernier code</dt><dd>{{or $o.Code "—"}}</dd>
-<dt>Envois</dt><dd>{{$o.Attempts}}</dd>
-<dt>Créée le</dt><dd>{{date $o.CreatedAt}}</dd><dt>Mise à jour</dt><dd>{{date $o.UpdatedAt}}</dd></dl></div>
+<form method="post" action="/admin/commandes/{{$o.ID}}/non-creee" data-confirm="Avez-vous bien vérifié ? Si la commande existe, la boutique risque de l'acheter une deuxième fois."><input type="hidden" name="csrf" value="{{$csrf}}">
+<h3>Elle n'existe pas</h3><p>La boutique pourra la repasser. Si vous vous trompez, elle sera achetée deux fois.</p>
+<button class="danger">Non créée</button></form></div></div></section>{{end}}
+<div class="pairing"><section class="block"><div class="cap"><h2>Historique</h2></div>
+{{if .Story}}{{template "feed" .Story}}
+{{else}}<div class="group empty">{{icon "horloge"}}<p>Aucun changement enregistré. L'historique commence avec la version 1.7.0 du relais.</p></div>{{end}}</section>
+<section class="block"><div class="cap"><h2>Détail</h2></div><div class="group">{{if $o.Note}}<p class="pad">{{$o.Note}}</p>{{end}}
+<dl class="rows"><div><dt>Boutique</dt><dd>{{.Shop $o.ShopID}}</dd></div>
+<div><dt>Compte</dt><dd>{{.Account $o.AccountID}} ({{supplier $o.Supplier}})</dd></div>
+<div><dt>Référence envoyée</dt><dd>{{$o.SentReference}}</dd></div>
+<div><dt>Numéro fournisseur</dt><dd>{{range $i, $n := $o.Numbers}}{{if $i}}, {{end}}{{$n}}{{else}}—{{end}}</dd></div>
+<div><dt>Montant attendu</dt><dd>{{if $o.Amount}}{{money $o.Amount}} {{$o.Currency}}{{else}}—{{end}}</dd></div>
+{{if $o.PayType}}<div><dt>Paiement CJ</dt><dd>{{if eq $o.PayType 2}}débit du solde{{else}}à payer dans CJ{{end}}</dd></div>{{end}}
+<div><dt>État du fournisseur</dt><dd>{{or $o.SupplierStatus "—"}}</dd></div>
+<div><dt>Suivi</dt><dd>{{or $o.Tracking "—"}}</dd></div>
+<div><dt>Dernier code</dt><dd>{{or $o.Code "—"}}</dd></div>
+<div><dt>Envois</dt><dd>{{$o.Attempts}}</dd></div>
+<div><dt>Créée le</dt><dd>{{date $o.CreatedAt}}</dd></div><div><dt>Mise à jour</dt><dd>{{date $o.UpdatedAt}}</dd></div></dl></div></section></div>
 {{end}}{{end}}
